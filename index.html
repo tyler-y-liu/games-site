@@ -7,11 +7,11 @@
 <meta name="description" content="自己整嘅網頁小遊戲：幼兒學習遊戲同雙人對戰，免安裝、免登入，打開就玩。">
 <style>
   :root {
-    --bg: #f6f3ec; --card: #fff; --ink: #1f2430; --muted: #6b7280; --line: #e6e1d6;
-    --accent: #e8590c; --chip: #fff1e6;
+    --bg: #f6f3ec; --card: #fff; --ink: #1f2430; --muted: #5b6470; --line: #e6e1d6;
+    --accent: #e8590c; --chip: #fff1e6; --chip-ink: #b8440a;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #15171c; --card: #1e2128; --ink: #eceef2; --muted: #9aa1ad; --line: #2c3039; --chip: #3a2618; }
+    :root { --bg: #15171c; --card: #1e2128; --ink: #eceef2; --muted: #9aa1ad; --line: #2c3039; --chip: #3a2618; --chip-ink: #ff9a5c; }
   }
   * { box-sizing: border-box; }
   body {
@@ -23,6 +23,7 @@
   .lead { color: var(--muted); margin: 0 0 40px; }
   h2 { font-size: 18px; margin: 40px 0 4px; }
   .sub { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+  .sub b { color: var(--ink); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
   a.card {
     display: block; text-decoration: none; color: inherit; background: var(--card);
@@ -35,17 +36,17 @@
   .name { font-weight: 700; font-size: 17px; margin: 0 0 4px; }
   .desc { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--chip); color: var(--accent); }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--chip); color: var(--chip-ink); }
   footer { margin-top: 56px; color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
 <main>
   <h1>小遊戲合集</h1>
-  <p class="lead">自己整嘅網頁小遊戲。免安裝、免登入，打開就玩。</p>
+  <p class="lead">畀 3–5 歲小朋友嘅廣東話認字數數遊戲：揸地鐵、做車長，答錯會教，家長睇得到學咗乜。免安裝、免登入，打開就玩。</p>
 
   <h2>幼兒 · 玩中學</h2>
-  <p class="sub">建議 iPad 打橫玩，有廣東話語音，冇輸、冇扣分。關卡全部開晒，想玩邊關都得；每關出口有一道「知識閘」——答啱先走得，答錯會教你（唔會扣分），最多四下定過關。預設每輪 15 分鐘；家長長按遊戲頂部時鐘，可設 5 / 10 / 15 / 20 / 30 分鐘。</p>
+  <p class="sub"><b>點玩</b>：建議 iPad 打橫玩，有廣東話語音；關卡全部開晒，想玩邊關都得。<br><b>答錯點算</b>：每關出口有一道「知識閘」，答錯會教，唔扣分，最多四下定過關。<br><b>家長點睇</b>：長按右上角人仔睇學習記錄；長按頂部時鐘揀每輪玩幾耐（預設 15 分鐘）。</p>
   <div class="grid">
     <a class="card" href="metro-driver/">
       <img src="thumbs/metro-driver.jpg?v=1" alt="地鐵小司機遊戲畫面" loading="lazy">
@@ -72,7 +73,7 @@
       </div>
     </a>
     <a class="card" href="parking-lot/">
-      <img src="thumbs/parking-lot.jpg?v=1" alt="停車場小管理員遊戲畫面" loading="lazy">
+      <img src="thumbs/parking-lot.jpg?v=2" alt="停車場小管理員遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">停車場小管理員</p>
         <p class="desc">睇泊車飛，拖車去啱嘅車位：由對號碼、數圓點，到認字母 + 號碼；最後出閘一個一個放銀仔，數啱先撳開閘。</p>
