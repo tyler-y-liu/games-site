@@ -1446,7 +1446,9 @@ const MetroRender = (() => {
     const gap = n === 2 ? 56 : 34;
     const total = n * size + (n - 1) * gap;
     const x0 = CX - total / 2 + size / 2;
-    return { size, boxes: g.choices.map((_, i) => ({ x: x0 + i * (size + gap), y: 586, size })) };
+    // 只剩一張時往上收 16：發光框（卡邊外 ≤18）要留喺托盤同畫布入面，舊版光圈底邊去到 757 > 720 被切
+    const y = n <= 1 ? 570 : 586;
+    return { size, boxes: g.choices.map((_, i) => ({ x: x0 + i * (size + gap), y, size })) };
   }
   // 外殼點擊路由用：回 -1 或「當前顯示的那幾張」裡的下標（熱區比卡大 14，跟全 game 一致）
   function gateIndex(m, p) {
@@ -1516,7 +1518,7 @@ const MetroRender = (() => {
     const g = m.gate();
     if (!g) return;
     const L = gateLayout(g);
-    c.fillStyle = 'rgba(255,255,255,.62)'; rr(c, 236, 448, 808, 258, 30); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.94)'; rr(c, 236, 448, 808, 258, 30); c.fill();   // 近乎實色：底下嘅月台虛線唔好透出嚟搶卡
     // 「聽」的喇叭：題面只有聲音，畫面上不寫任何句子
     const pulse = 1 + Math.sin(m.time * 4) * 0.08;
     c.save(); c.translate(286, 586); c.scale(pulse, pulse);
@@ -1537,8 +1539,10 @@ const MetroRender = (() => {
       c.save(); c.translate(b.x + dx, b.y); c.scale(sc, sc);
       c.globalAlpha = grayNow ? 0.75 : 1;
       if (glow) {
-        c.fillStyle = 'rgba(255,212,59,.45)';
-        c.beginPath(); c.arc(0, 0, b.size * 0.7 + Math.sin(m.time * 5) * 9, 0, 7); c.fill();
+        // 貼住卡形嘅發光框（唔用大圓）：卡邊外最多 18，唔會出托盤、唔會俾畫布底邊切走
+        const pad = 12 + (Math.sin(m.time * 5) + 1) * 3;
+        c.fillStyle = 'rgba(255,212,59,.6)';
+        rr(c, -b.size / 2 - pad, -b.size / 2 - pad, b.size + pad * 2, b.size + pad * 2, 28 + pad); c.fill();
       }
       c.fillStyle = 'rgba(0,0,0,.18)'; rr(c, -b.size / 2 + 6, -b.size / 2 + 8, b.size, b.size, 28); c.fill();
       c.fillStyle = grayNow ? '#e7e9ec' : '#fff'; rr(c, -b.size / 2, -b.size / 2, b.size, b.size, 28); c.fill();
@@ -1764,6 +1768,8 @@ const MetroRender = (() => {
     const panel = root.querySelector('[data-role="panel"]');
     const remainingText = root.querySelector('[data-role="remaining"]');
     const addButton = root.querySelector('[data-role="add"]');
+    const startButton = root.querySelector('[data-role="start"]');
+    const radios = Array.from(root.querySelectorAll('input[name="ktLimit"]'));
     let dialogOpen = false, lastTimeText = '';
 
     function render() {
@@ -1782,9 +1788,21 @@ const MetroRender = (() => {
       render();
     }
 
+    // 选档本身唔生效，要撳「開始新一輪」：家长揀咗另一档就把主按钮讲清楚、焦点移过去，
+    // 免得撳「關閉」以为设好咗。
+    function syncStart() {
+      const chosen = Number((radios.find(r => r.checked) || {}).value);
+      const changed = chosen !== model.limit;
+      startButton.textContent = changed ? '用' + (chosen ? ' ' + chosen + ' 分鐘' : '不限時') + '重新開始' : '開始新一輪';
+      return changed;
+    }
+    radios.forEach(r => r.addEventListener('change', () => { if (syncStart()) startButton.focus(); }));
+
     function openParent() {
       model.tick(false);
       dialogOpen = true;
+      radios.forEach(r => { r.checked = Number(r.value) === model.limit; });
+      syncStart();
       render();
       root.querySelector('[data-role="close"]').focus();
     }

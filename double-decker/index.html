@@ -683,7 +683,7 @@ const Layout = {
   bear: { x: 150, y: 96, r: 56 },
   splashPlay: { x: 480, y: 330, r: 84 },
   tiles: [0, 1, 2, 3].map(i => ({ x: 50 + i * 223, y: 196, w: 190, h: 256 })),
-  depot: { x: 880, y: 100, r: 40 },
+  depot: { x: 870, y: 128, r: 40 },   // 同喇叭命中圈（+8）唔重叠：之前圆心距 72，撳角标上半会变静音
   introPlay: { x: 742, y: 404, r: 38 },
   replay: (hasNext) => ({ x: hasNext ? 390 : 480, y: 392, r: 42 }),
   next: { x: 580, y: 392, r: 48 }
@@ -693,7 +693,8 @@ Layout.paxHit = (slot) => ({ x: Layout.slots[slot].x - 40, y: 232, w: 80, h: 196
 // 闸门选项卡：画的和点的用同一份数（外壳按下标直接点，不自己算裁剪）。
 // 3 张 ≥180×180 横排、间距 30；剩 2 张放大到 ≥240×240；只剩 1 张时最大、脉冲发光。
 Layout.gateCard = (i, n) => {
-  const size = n >= 3 ? 180 : n === 2 ? 240 : 260;
+  // 剩 1 张用 244（仍比两张嘅 240 大）：加埋卡边外 ≤18 嘅发光框，底唔出白面板（484），顶唔压撳鐘闸情景图（194）
+  const size = n >= 3 ? 180 : n === 2 ? 240 : 244;
   const gap = n >= 3 ? 30 : 40;
   const x = 480 - (n * size + (n - 1) * gap) / 2 + i * (size + gap);
   return { x, y: 340 - size / 2, w: size, h: size };
@@ -762,11 +763,16 @@ const BusRender = (() => {
     c.beginPath(); c.moveTo(x - s * 0.38, y - s * 0.55); c.lineTo(x + s * 0.62, y); c.lineTo(x - s * 0.38, y + s * 0.55);
     c.closePath(); c.fillStyle = '#fff'; c.fill();
   }
-  function homeBtn(c) {
+  function homeBtn(c, g) {
     roundBtn(c, L.home, '#5b6470');
     c.fillStyle = '#fff';
     c.beginPath(); c.moveTo(L.home.x, L.home.y - 13); c.lineTo(L.home.x + 14, L.home.y); c.lineTo(L.home.x - 14, L.home.y); c.closePath(); c.fill();
     c.fillRect(L.home.x - 9, L.home.y, 18, 11);
+    // 长按回主页的进度环（同地铁）
+    if (g && g.homeT > 0) {
+      c.lineWidth = 6; c.strokeStyle = '#ff7a1a'; c.lineCap = 'round';
+      c.beginPath(); c.arc(L.home.x, L.home.y, L.home.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.min(1, g.homeT / g.homeHold) * Math.PI * 2); c.stroke(); c.lineCap = 'butt';
+    }
   }
   function mute(c, g) {
     const b = L.mute;
@@ -1058,7 +1064,7 @@ const BusRender = (() => {
   }
 
   function hud(c, g) {
-    homeBtn(c);
+    homeBtn(c, g);
     mute(c, g);
     routeStrip(c, g);
   }
@@ -1271,12 +1277,14 @@ const BusRender = (() => {
       // opened = 已经答对（喺等 hold 收尾），教学已经完成，唔好留个灰影陪住绿圈
       const mute = v.stage === 1 && v.wrong === i && !v.opened;
       const glow = v.glow === i ? (Math.sin(m.time * 5) + 1) / 2 : -1; // 保底档：剩一张，脉冲发光
+      // 发光框 / 答对绿框都贴住卡形画：旧版用大圆（半径 0.64–0.66 卡宽），一张卡时溢出白面板压落路面
       if (glow >= 0) {
-        c.beginPath(); c.arc(cx, cy, r.w * 0.64 + glow * 10, 0, Math.PI * 2);
-        c.fillStyle = 'rgba(255,201,40,' + (0.16 + glow * 0.22) + ')'; c.fill();
+        const pad = 10 + glow * 8;
+        rr(c, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2, 24 + pad);
+        c.fillStyle = 'rgba(255,201,40,' + (0.3 + glow * 0.3) + ')'; c.fill();
       }
       if (v.opened && i === v.right) {
-        c.beginPath(); c.arc(cx, cy, r.w * 0.66, 0, Math.PI * 2);
+        rr(c, r.x - 10, r.y - 10, r.w + 20, r.h + 20, 30);
         c.lineWidth = 7; c.strokeStyle = '#34d058'; c.stroke();
       }
       if (mute) { c.save(); c.globalAlpha = 0.55; }                    // 只变淡唔变红：冇输、冇扣分
@@ -1296,7 +1304,7 @@ const BusRender = (() => {
       if (own) miniBus(c, x + 14, y + 6, 0.36, lv);
       else { c.save(); c.globalAlpha = 0.5; miniBus(c, x + 14, y + 6, 0.36, GHOST); c.restore(); }
     });
-    homeBtn(c);
+    homeBtn(c, g);
   }
 
   function draw(c, g) {
@@ -1478,6 +1486,8 @@ const BusRender = (() => {
     const panel = root.querySelector('[data-role="panel"]');
     const remainingText = root.querySelector('[data-role="remaining"]');
     const addButton = root.querySelector('[data-role="add"]');
+    const startButton = root.querySelector('[data-role="start"]');
+    const radios = Array.from(root.querySelectorAll('input[name="ktLimit"]'));
     let dialogOpen = false, lastTimeText = '';
 
     function render() {
@@ -1496,9 +1506,21 @@ const BusRender = (() => {
       render();
     }
 
+    // 选档本身唔生效，要撳「開始新一輪」：家长揀咗另一档就把主按钮讲清楚、焦点移过去，
+    // 免得撳「關閉」以为设好咗。
+    function syncStart() {
+      const chosen = Number((radios.find(r => r.checked) || {}).value);
+      const changed = chosen !== model.limit;
+      startButton.textContent = changed ? '用' + (chosen ? ' ' + chosen + ' 分鐘' : '不限時') + '重新開始' : '開始新一輪';
+      return changed;
+    }
+    radios.forEach(r => r.addEventListener('change', () => { if (syncStart()) startButton.focus(); }));
+
     function openParent() {
       model.tick(false);
       dialogOpen = true;
+      radios.forEach(r => { r.checked = Number(r.value) === model.limit; });
+      syncStart();
       render();
       root.querySelector('[data-role="close"]').focus();
     }
@@ -1988,6 +2010,9 @@ const BusRender = (() => {
   const g = BusModel.create(Math.random, ASSETS.words);
   const clock = KidsTime.mount();
   g.muted = false;
+  // 关卡里回主页要长按 0.8 秒（同地铁）：小手乱点唔会将成关点冇；render 读 homeT / homeHold 画进度环
+  g.homeT = 0; g.homeHold = 0.8;
+  let homeId = null;
   let scale = 1, paused = false, last = 0, holdTimer = null, audioPaused = false;
 
   const store = {
@@ -2049,7 +2074,6 @@ const BusRender = (() => {
       if (i >= 0 && g.selectLevel(i)) BusAudio.sfx('tap');
       return;
     }
-    if (inCircle(p, L.home, 8)) return g.home();
     // 闸门：点卡就是答案。卡片位置和画面上画的是同一份数（Layout.gateCard），
     // 显示哪几张由 gate().choices 定，这里不自己算裁剪。
     if (m.phase === 'gate') {
@@ -2093,12 +2117,14 @@ const BusRender = (() => {
     BusAudio.unlock();
     if (paused || clock.blocked || clock.dialogOpen) return;
     const p = point(e);
+    if (!['splash', 'title', 'depot'].includes(g.m.phase) && inCircle(p, L.home, 8)) { homeId = e.pointerId; g.homeT = 0.001; return; }
     // 家长记录：标题页长按小熊 1.5 秒，小朋友乱点点不出来
     if (g.m.phase === 'title' && inCircle(p, L.bear, 6)) holdTimer = setTimeout(showParent, 1500);
     tap(p);
     flush();
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => cv.addEventListener(n, () => clearTimeout(holdTimer)));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => cv.addEventListener(n, e => { if (e.pointerId === homeId) { homeId = null; g.homeT = 0; } }));
   cv.addEventListener('contextmenu', e => e.preventDefault());
 
   window.addEventListener('keydown', e => {
@@ -2193,6 +2219,10 @@ const BusRender = (() => {
     const blocked = paused || document.hidden || clock.blocked || clock.dialogOpen;
     if ((clock.blocked || clock.dialogOpen) && holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
     if (blocked !== audioPaused) { BusAudio.pause(blocked); audioPaused = blocked; }
+    if (g.homeT > 0) {
+      if (blocked || !panel.hidden) { g.homeT = 0; homeId = null; }
+      else if ((g.homeT += dt) >= g.homeHold) { g.homeT = 0; homeId = null; g.home(); flush(); }
+    }
     if (!blocked && panel.hidden) { g.update(dt); flush(); }
     BusRender.draw(c, g);
     requestAnimationFrame(frame);

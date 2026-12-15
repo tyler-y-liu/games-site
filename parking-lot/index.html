@@ -742,11 +742,16 @@ const ParkRender = (() => {
     c.beginPath(); c.moveTo(x - s * 0.38, y - s * 0.55); c.lineTo(x + s * 0.62, y); c.lineTo(x - s * 0.38, y + s * 0.55);
     c.closePath(); c.fillStyle = '#fff'; c.fill();
   }
-  function homeBtn(c) {
+  function homeBtn(c, g) {
     roundBtn(c, L.home, '#5b6470');
     c.fillStyle = '#fff';
     c.beginPath(); c.moveTo(L.home.x, L.home.y - 13); c.lineTo(L.home.x + 14, L.home.y); c.lineTo(L.home.x - 14, L.home.y); c.closePath(); c.fill();
     c.fillRect(L.home.x - 9, L.home.y, 18, 11);
+    // 长按回主页的进度环（同地铁）
+    if (g && g.homeT > 0) {
+      c.lineWidth = 6; c.strokeStyle = '#ff7a1a'; c.lineCap = 'round';
+      c.beginPath(); c.arc(L.home.x, L.home.y, L.home.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.min(1, g.homeT / g.homeHold) * Math.PI * 2); c.stroke(); c.lineCap = 'butt';
+    }
   }
   function mute(c, g) {
     const b = L.mute;
@@ -982,7 +987,7 @@ const ParkRender = (() => {
 
   function hud(c, g) {
     const m = g.m;
-    homeBtn(c); mute(c, g);
+    homeBtn(c, g); mute(c, g);
     for (let i = 0; i < m.cars; i++) {
       const x = 640 + i * 44 - (m.cars - 4) * 22, done = i < m.stars.length;
       // 出闸关背景系浅色天空：未拎嘅星要用深色先睇得到
@@ -1046,7 +1051,8 @@ const ParkRender = (() => {
     dim(c);
     const v = g.gate();
     if (!v) return;
-    rr(c, 92, 124, 776, 358, 30); c.fillStyle = 'rgba(24,30,38,.8)'; c.fill();
+    // 实色：半透明时底下嘅车位号码透出嚟，同闸题嘅数字抢视线（呢度考嘅正正系认数字）
+    rr(c, 92, 124, 776, 358, 30); c.fillStyle = '#1b222a'; c.fill();
     // 小熊 + 语音气泡 = 题面（气泡里唔写句子：星星唔识字）
     bear(c, 118, 92, 40);
     c.beginPath(); c.arc(188, 68, 20, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
@@ -1146,7 +1152,7 @@ const ParkRender = (() => {
       if (i < m.garage) car(c, x, y, col, -Math.PI / 2, 120);
       else text(c, '?', x, y, 60, 'rgba(255,255,255,.3)');
     });
-    homeBtn(c);
+    homeBtn(c, g);
   }
 
   function draw(c, g) {
@@ -1308,6 +1314,8 @@ const ParkRender = (() => {
     const panel = root.querySelector('[data-role="panel"]');
     const remainingText = root.querySelector('[data-role="remaining"]');
     const addButton = root.querySelector('[data-role="add"]');
+    const startButton = root.querySelector('[data-role="start"]');
+    const radios = Array.from(root.querySelectorAll('input[name="ktLimit"]'));
     let dialogOpen = false, lastTimeText = '';
 
     function render() {
@@ -1326,9 +1334,21 @@ const ParkRender = (() => {
       render();
     }
 
+    // 选档本身唔生效，要撳「開始新一輪」：家长揀咗另一档就把主按钮讲清楚、焦点移过去，
+    // 免得撳「關閉」以为设好咗。
+    function syncStart() {
+      const chosen = Number((radios.find(r => r.checked) || {}).value);
+      const changed = chosen !== model.limit;
+      startButton.textContent = changed ? '用' + (chosen ? ' ' + chosen + ' 分鐘' : '不限時') + '重新開始' : '開始新一輪';
+      return changed;
+    }
+    radios.forEach(r => r.addEventListener('change', () => { if (syncStart()) startButton.focus(); }));
+
     function openParent() {
       model.tick(false);
       dialogOpen = true;
+      radios.forEach(r => { r.checked = Number(r.value) === model.limit; });
+      syncStart();
       render();
       root.querySelector('[data-role="close"]').focus();
     }
@@ -1820,6 +1840,9 @@ const ParkRender = (() => {
   g.muted = false;
   g.drag = null;     // 拖紧架车：{x, y}
   g.hover = -1;      // 拖紧时手指下面嗰个车位
+  // 关卡里回主页要长按 0.8 秒（同地铁）：小手乱点唔会将成关点冇；render 读 homeT / homeHold 画进度环
+  g.homeT = 0; g.homeHold = 0.8;
+  let homeId = null;
   let scale = 1, paused = false, last = 0, holdTimer = null, audioPaused = false, downAt = null;
 
   const store = {
@@ -1887,7 +1910,6 @@ const ParkRender = (() => {
       if (i >= 0 && g.selectLevel(i)) ParkAudio.sfx('tap');
       return;
     }
-    if (inCircle(p, L.home, 8)) return g.home();
     // 知识闸：照 view().choices 当前显示嗰几张直接按下标点（卡位同 Layout.gateCards 同一份数）
     if (m.phase === 'gate') {
       const gv = g.gate();
@@ -1929,6 +1951,7 @@ const ParkRender = (() => {
     ParkAudio.unlock();
     if (paused || clock.blocked || clock.dialogOpen) return;
     const p = point(e);
+    if (!['splash', 'title', 'garage'].includes(g.m.phase) && inCircle(p, L.home, 8)) { homeId = e.pointerId; g.homeT = 0.001; return; }
     if (g.m.phase === 'title' && inCircle(p, L.bear, 6)) holdTimer = setTimeout(showParent, 1500);
     // 喺入口揸住架车 = 开始拖
     if (g.m.phase === 'play' && g.m.level !== 3 && g.carReady() && onCar(p)) {
@@ -1963,6 +1986,7 @@ const ParkRender = (() => {
   }
   cv.addEventListener('pointerup', e => endDrag(e, false));
   cv.addEventListener('pointercancel', e => endDrag(e, true));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => cv.addEventListener(n, e => { if (e.pointerId === homeId) { homeId = null; g.homeT = 0; } }));
   cv.addEventListener('contextmenu', e => e.preventDefault());
 
   window.addEventListener('keydown', e => {
@@ -2052,6 +2076,10 @@ const ParkRender = (() => {
     if (blocked && g.drag) { g.drag = null; g.hover = -1; }
     if ((clock.blocked || clock.dialogOpen) && holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
     if (blocked !== audioPaused) { ParkAudio.pause(blocked); audioPaused = blocked; }
+    if (g.homeT > 0) {
+      if (blocked || !panel.hidden) { g.homeT = 0; homeId = null; }
+      else if ((g.homeT += dt) >= g.homeHold) { g.homeT = 0; homeId = null; g.home(); flush(); }
+    }
     // 拖紧车嘅时候唔计「冇动静」：佢喺度谂紧
     if (g.drag) g.m.idle = 0;
     if (!blocked && panel.hidden) { g.update(dt); flush(); }
