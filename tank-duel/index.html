@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>坦克对决 · Tank Duel</title>
+<title>坦克對決 · Tank Duel</title>
 <style>
   html,body{margin:0;height:100%;background:#07090f;overflow:hidden;touch-action:none;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
@@ -69,24 +69,24 @@ const CFG = {
 };
 
 const MODS = {
-  normal: { name: '标准', fill: 0.46, solid: 0.30, fireMul: 1 },
-  open:   { name: '空旷竞技场', fill: 0.18, solid: 0.36, fireMul: 1 },
-  crates: { name: '木箱迷阵', fill: 0.55, solid: 0.00, fireMul: 1 },
-  fire:   { name: '火力全开', fill: 0.46, solid: 0.30, fireMul: 1.55 }
+  normal: { name: '標準', fill: 0.46, solid: 0.30, fireMul: 1 },
+  open:   { name: '空曠競技場', fill: 0.18, solid: 0.36, fireMul: 1 },
+  crates: { name: '木箱迷陣', fill: 0.55, solid: 0.00, fireMul: 1 },
+  fire:   { name: '火力全開', fill: 0.46, solid: 0.30, fireMul: 1.55 }
 };
 const MOD_KEYS = ['normal', 'open', 'crates', 'fire'];
 
 const AI_LEVELS = [
   null,
-  { name: '简单', err: 0.24, react: 0.40, lead: 0, strafe: 0.18, dodge: 0, speedMul: 0.88, pu: 0, breach: 0.25, fireTol: 0.22 },
+  { name: '簡單', err: 0.24, react: 0.40, lead: 0, strafe: 0.18, dodge: 0, speedMul: 0.88, pu: 0, breach: 0.25, fireTol: 0.22 },
   { name: '普通', err: 0.11, react: 0.24, lead: 1, strafe: 0.55, dodge: 0.35, speedMul: 1.0, pu: 1, breach: 0.75, fireTol: 0.13 },
-  { name: '困难', err: 0.045, react: 0.14, lead: 1, strafe: 0.85, dodge: 1, speedMul: 1.06, pu: 1, breach: 1, fireTol: 0.08 }
+  { name: '困難', err: 0.045, react: 0.14, lead: 1, strafe: 0.85, dodge: 1, speedMul: 1.06, pu: 1, breach: 1, fireTol: 0.08 }
 ];
-const MODE_NAMES = ['双人同屏', '人机 · 简单', '人机 · 普通', '人机 · 困难'];
+const MODE_NAMES = ['雙人同屏', '人機 · 簡單', '人機 · 普通', '人機 · 困難'];
 
 const PLAYER = [
-  { name: '蓝方', color: '#48b4ff', glow: 'rgba(72,180,255,', glyph: '▲' },
-  { name: '红方', color: '#ff5a5a', glow: 'rgba(255,90,90,', glyph: '■' }
+  { name: '藍方', color: '#48b4ff', glow: 'rgba(72,180,255,', glyph: '▲' },
+  { name: '紅方', color: '#ff5a5a', glow: 'rgba(255,90,90,', glyph: '■' }
 ];
 const P1KEYS = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], fire: ['Space', 'KeyJ'], sprint: ['ShiftLeft'] };
 const P2KEYS = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], fire: ['Enter', 'Numpad0', 'NumpadEnter', 'Slash'], sprint: ['ShiftRight'] };
@@ -189,12 +189,12 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); releaseTouchAll(); });
 
 function onGlobalKey(code) {
-  if (code === 'KeyM') { muted = !muted; prefs.muted = muted; store('tankDuel.prefs', prefs); applyMute(); toast(muted ? '已静音' : '声音已开启'); return; }
-  if (code === 'KeyT') { touchEnabled = !touchEnabled; prefs.touch = touchEnabled; store('tankDuel.prefs', prefs); toast(touchEnabled ? '触屏摇杆：开' : '触屏摇杆：关'); return; }
+  if (code === 'KeyM') { muted = !muted; prefs.muted = muted; store('tankDuel.prefs', prefs); applyMute(); toast(muted ? '已靜音' : '聲音已開啓'); return; }
+  if (code === 'KeyT') { touchEnabled = !touchEnabled; prefs.touch = touchEnabled; store('tankDuel.prefs', prefs); toast(touchEnabled ? '觸屏搖桿：開' : '觸屏搖桿：關'); return; }
 
   if (state === 'menu') {
     if (code === 'KeyQ') {
-      if (!LAN) { toast('二维码只在手机手柄模式下可用'); SFX.deny(); }
+      if (!LAN) { toast('二維碼只在手機手柄模式下可用'); SFX.deny(); }
       else { qrOverlay = !qrOverlay; SFX.pick(); }
       return;
     }
@@ -249,7 +249,7 @@ cv.addEventListener('pointerdown', (ev) => {
   // 首次触摸自动开启触屏摇杆（笔记本触屏/手机/平板）
   if (ev.pointerType === 'touch' && !touchEnabled) {
     touchEnabled = true; prefs.touch = true; store('tankDuel.prefs', prefs);
-    toast('触屏摇杆已开启');
+    toast('觸屏搖桿已開啓');
   }
   if (!touchEnabled) return;
   const p = toLogical(ev);
@@ -376,10 +376,10 @@ function readControls() {
 
 /* ═══════════════ 4.4 暂停菜单 ═══════════════ */
 const PAUSE_ITEMS = [
-  { id: 'resume', label: '继续游戏' },
+  { id: 'resume', label: '繼續遊戲' },
   { id: 'volume', label: '音量' },
-  { id: 'restart', label: '重新开始本局' },
-  { id: 'menu', label: '回主菜单' }
+  { id: 'restart', label: '重新開始本局' },
+  { id: 'menu', label: '回主菜單' }
 ];
 function pauseRows() {
   const w = 392, h = 50, gap = 8, n = PAUSE_ITEMS.length;
@@ -1257,11 +1257,11 @@ function updateBullets(dt) {
 
 /* ═══════════════ 8. 道具 ═══════════════ */
 const PU = {
-  heal:   { label: '+', name: '修复', color: '#3ddc84' },
+  heal:   { label: '+', name: '修復', color: '#3ddc84' },
   rapid:  { label: '≫', name: '速射', color: '#ffd247' },
-  triple: { label: '≡', name: '三连', color: '#b98cff' },
+  triple: { label: '≡', name: '三連', color: '#b98cff' },
   speed:  { label: '»', name: '加速', color: '#4be3e0' },
-  shield: { label: 'O', name: '护盾', color: '#7fa6ff' }
+  shield: { label: 'O', name: '護盾', color: '#7fa6ff' }
 };
 const PU_KINDS = Object.keys(PU);
 
@@ -1509,7 +1509,7 @@ function recordFrame(ctls) {
   }
 }
 function startReplay() {
-  if (!record || record.length < 240) { toast('本局回放数据不足'); return; }
+  if (!record || record.length < 240) { toast('本局回放數據不足'); return; }
   replayData = record.slice();
   const seed = matchSeed;
   roundWins = [0, 0]; roundNo = 1; roundWinner = -1;
@@ -1915,7 +1915,7 @@ function drawHUDPlayer(x, y, w, t, right) {
     ctx.fillStyle = 'rgba(255,220,120,0.92)';
     ctx.font = 'bold 10px -apple-system,"PingFang SC",system-ui,sans-serif';
     ctx.textAlign = right ? 'left' : 'right';
-    ctx.fillText('装弹中', right ? x : x + w, pipY + 2);
+    ctx.fillText('裝彈中', right ? x : x + w, pipY + 2);
     ctx.textAlign = right ? 'right' : 'left';
   }
 
@@ -1956,16 +1956,17 @@ function drawMenu() {
   ctx.fillStyle = '#e8f1ff';
   ctx.shadowColor = 'rgba(90,160,255,0.8)'; ctx.shadowBlur = 30;
   ctx.font = 'bold 62px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('坦克对决', W / 2, 118);
+  ctx.fillText('坦克對決', W / 2, 118);
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(140,170,210,0.75)';
   ctx.font = '14px ui-monospace,Menlo,monospace';
-  ctx.fillText('T A N K   D U E L   ·   双人对战 / 人机对战', W / 2, 162);
+  ctx.fillText('T A N K   D U E L   ·   雙人對戰 / 人機對戰', W / 2, 162);
 
   // 两辆示意坦克
   const demo = [
-    { x: W / 2 - 330, y: 196, a: 0, i: 0, k: 'W A S D + 空格' },
-    { x: W / 2 + 330, y: 196, a: Math.PI, i: 1, k: '方向键 + 回车' }
+    // 平板 / 手机上冇键盘：讲屏幕上嗰两套摇杆喺边（review-1215#22）
+    { x: W / 2 - 330, y: 196, a: 0, i: 0, k: touchEnabled ? '左下：搖桿 + 開火' : 'W A S D + 空格' },
+    { x: W / 2 + 330, y: 196, a: Math.PI, i: 1, k: touchEnabled ? '右下：搖桿 + 開火' : '方向鍵 + 回車' }
   ];
   for (const d of demo) {
     ctx.save();
@@ -2011,7 +2012,7 @@ function drawMenu() {
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(120,150,190,0.65)';
     ctx.font = '12px -apple-system,"PingFang SC",system-ui,sans-serif';
-    ctx.fillText(i === 0 ? '键盘 / 手柄 / 触屏' : '你 vs AI', W / 2 + 204, y);
+    ctx.fillText(i === 0 ? '鍵盤 / 手柄 / 觸屏' : '你 vs AI', W / 2 + 204, y);
     ctx.textAlign = 'center';
   }
 
@@ -2024,10 +2025,10 @@ function drawMenu() {
     ctx.font = '13px -apple-system,"PingFang SC",system-ui,sans-serif';
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(190,210,240,0.85)';
-    ctx.fillText('手机手柄', W / 2 - 284, py + 20);
+    ctx.fillText('手機手柄', W / 2 - 284, py + 20);
     const seats = [
-      { i: 0, x: W / 2 - 190, name: '① 蓝方' },
-      { i: 1, x: W / 2 + 60, name: '② 红方' }
+      { i: 0, x: W / 2 - 190, name: '① 藍方' },
+      { i: 1, x: W / 2 + 60, name: '② 紅方' }
     ];
     for (const s2 of seats) {
       const on = lan.pads[s2.i];
@@ -2037,7 +2038,7 @@ function drawMenu() {
       ctx.fill();
       ctx.fillStyle = on ? 'rgba(235,245,255,0.95)' : 'rgba(150,170,200,0.7)';
       ctx.font = 'bold 13px -apple-system,"PingFang SC",system-ui,sans-serif';
-      ctx.fillText(s2.name + ' ' + (on ? '已连接' : '等待'), s2.x + 10, py + 20);
+      ctx.fillText(s2.name + ' ' + (on ? '已連接' : '等待'), s2.x + 10, py + 20);
       ctx.textAlign = 'left';
     }
     ctx.fillStyle = 'rgba(150,175,210,0.75)';
@@ -2052,18 +2053,19 @@ function drawMenu() {
   const a = 0.55 + 0.45 * Math.sin(gameTime * 3);
   ctx.fillStyle = 'rgba(230,240,255,' + a + ')';
   ctx.font = 'bold 18px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText(touchEnabled ? '点击模式开始' : ('空格 / 回车 开始 · 1-4 选择模式' + (LAN ? ' · Q 扫码配对' : '')), W / 2, 486 + yOff);
+  ctx.fillText(touchEnabled ? '點擊模式開始' : ('空格 / 回車 開始 · 1-4 選擇模式' + (LAN ? ' · Q 掃碼配對' : '')), W / 2, 486 + yOff);
 
   ctx.fillStyle = 'rgba(130,150,180,0.72)';
   ctx.font = '12px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('先赢 3 回合者获胜 · 木箱可打穿，钢墙打不动 · 每回合可能触发特殊规则', W / 2, 520 + yOff);
-  ctx.fillText(LAN ? '手机在手柄页拖动「开火」键即可瞄准 · 键盘/手柄/手机可混用'
-    : 'P 暂停 · M 静音 · T 触屏摇杆 · Shift 冲刺 · 手柄：左摇杆移动/右摇杆瞄准/RT 开火', W / 2, 542 + yOff);
+  ctx.fillText('先贏 3 回合者獲勝 · 木箱可打穿，鋼牆打不動 · 每回合可能觸發特殊規則', W / 2, 520 + yOff);
+  ctx.fillText(LAN ? '手機在手柄頁拖動「開火」鍵即可瞄準 · 鍵盤/手柄/手機可混用'
+    : touchEnabled ? '左右下角各一套：拖搖桿移動 · 按住「開火」射擊 · 「衝」短距衝刺'
+    : 'P 暫停 · M 靜音 · T 觸屏搖桿 · Shift 衝刺 · 手柄：左搖桿移動/右搖桿瞄準/RT 開火', W / 2, 542 + yOff);
 
   if (career.matches > 0) {
     ctx.fillStyle = 'rgba(140,170,210,0.6)';
     ctx.font = '12px ui-monospace,Menlo,monospace';
-    ctx.fillText('战绩：' + career.matches + ' 场 · 蓝 ' + career.wins[0] + ' 胜 · 红 ' + career.wins[1] + ' 胜', W / 2, 566 + yOff);
+    ctx.fillText('戰績：' + career.matches + ' 場 · 藍 ' + career.wins[0] + ' 勝 · 紅 ' + career.wins[1] + ' 勝', W / 2, 566 + yOff);
   }
   ctx.restore();
 }
@@ -2076,7 +2078,7 @@ function drawLanStatus() {
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   const y = H - 12;
   ctx.fillStyle = 'rgba(180,200,230,0.6)';
-  ctx.fillText('手机手柄', 24, y);
+  ctx.fillText('手機手柄', 24, y);
   for (let i = 0; i < 2; i++) {
     const x = 96 + i * 58;
     ctx.beginPath();
@@ -2085,7 +2087,7 @@ function drawLanStatus() {
     ctx.fill();
     const stale = lan.pads[i] && lan.stale[i];
     ctx.fillStyle = lan.pads[i] ? (stale ? 'rgba(255,190,90,0.95)' : 'rgba(220,235,255,0.85)') : 'rgba(140,160,190,0.55)';
-    ctx.fillText((i + 1) + (lan.pads[i] ? (stale ? ' 信号中断' : '') : ' 待连'), x + 8, y);
+    ctx.fillText((i + 1) + (lan.pads[i] ? (stale ? ' 信號中斷' : '') : ' 待連'), x + 8, y);
   }
   ctx.restore();
 }
@@ -2101,7 +2103,7 @@ function drawPauseMenu() {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#e8f1ff';
   ctx.font = 'bold 40px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('已暂停', W / 2, 148);
+  ctx.fillText('已暫停', W / 2, 148);
   ctx.fillStyle = 'rgba(160,185,215,0.82)';
   ctx.font = '14px -apple-system,"PingFang SC",system-ui,sans-serif';
   ctx.fillText('第 ' + roundNo + ' 回合 · ' + PLAYER[0].name + ' ' + roundWins[0] + ' : ' + roundWins[1] + ' ' + PLAYER[1].name
@@ -2133,14 +2135,14 @@ function drawPauseMenu() {
       ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(160,185,215,0.85)';
       ctx.font = 'bold 13px ui-monospace,Menlo,monospace';
-      ctx.fillText(muted ? '静音' : Math.round(prefs.volume * 100) + '%', bx - 12, r.y + r.h / 2);
+      ctx.fillText(muted ? '靜音' : Math.round(prefs.volume * 100) + '%', bx - 12, r.y + r.h / 2);
     }
     ctx.textAlign = 'center';
   }
 
   ctx.fillStyle = 'rgba(150,170,200,' + (0.42 + 0.3 * Math.sin(gameTime * 2.5)).toFixed(2) + ')';
   ctx.font = '13px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('↑↓ 选择 · ←→ 调音量 · 回车确认 · P / Esc 继续', W / 2, H - 118);
+  ctx.fillText('↑↓ 選擇 · ←→ 調音量 · 回車確認 · P / Esc 繼續', W / 2, H - 118);
   ctx.restore();
 }
 
@@ -2153,10 +2155,10 @@ function drawQROverlay() {
 
   ctx.fillStyle = '#e8f1ff';
   ctx.font = 'bold 34px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('扫码配对', W / 2, 58);
+  ctx.fillText('掃碼配對', W / 2, 58);
   ctx.fillStyle = 'rgba(160,185,215,0.85)';
   ctx.font = '14px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('手机相机扫码即可打开对应手柄页 · 两台手机各扫一个', W / 2, 96);
+  ctx.fillText('手機相機掃碼即可打開對應手柄頁 · 兩台手機各掃一個', W / 2, 96);
 
   const box = 230, gap = 84;
   const x0 = (W - (box * 2 + gap)) / 2;
@@ -2171,13 +2173,13 @@ function drawQROverlay() {
 
     ctx.fillStyle = PLAYER[i].color;
     ctx.font = 'bold 18px -apple-system,"PingFang SC",system-ui,sans-serif';
-    ctx.fillText((i === 0 ? '① 蓝方 · P1' : '② 红方 · P2'), x + box / 2, y - 18);
+    ctx.fillText((i === 0 ? '① 藍方 · P1' : '② 紅方 · P2'), x + box / 2, y - 18);
 
     if (qr) drawQR(qr, x, y, box);
     else {
       ctx.fillStyle = 'rgba(255,150,150,0.9)';
       ctx.font = '12px -apple-system,"PingFang SC",system-ui,sans-serif';
-      ctx.fillText('地址过长，无法生成二维码', x + box / 2, y + box / 2);
+      ctx.fillText('地址過長，無法生成二維碼', x + box / 2, y + box / 2);
     }
 
     ctx.fillStyle = 'rgba(175,200,230,0.9)';
@@ -2185,12 +2187,12 @@ function drawQROverlay() {
     ctx.fillText(url.replace(/^https?:\/\//, ''), x + box / 2, y + box + 26);
     ctx.fillStyle = lan.pads[i] ? PLAYER[i].color : 'rgba(150,170,200,0.6)';
     ctx.font = 'bold 12px -apple-system,"PingFang SC",system-ui,sans-serif';
-    ctx.fillText(lan.pads[i] ? '已连接' : '等待扫码', x + box / 2, y + box + 50);
+    ctx.fillText(lan.pads[i] ? '已連接' : '等待掃碼', x + box / 2, y + box + 50);
   }
 
   ctx.fillStyle = 'rgba(200,215,240,' + (0.45 + 0.35 * Math.sin(gameTime * 2.6)).toFixed(2) + ')';
   ctx.font = 'bold 14px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('按 Q / Esc 关闭', W / 2, H - 44);
+  ctx.fillText('按 Q / Esc 關閉', W / 2, H - 44);
   ctx.restore();
 }
 
@@ -2219,7 +2221,7 @@ function drawTouchUI() {
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = 'bold 12px -apple-system,"PingFang SC",system-ui,sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('开火', pad.fire.x, pad.fire.y);
+    ctx.fillText('開火', pad.fire.x, pad.fire.y);
     // 冲刺
     ctx.beginPath(); ctx.arc(pad.sprint.x, pad.sprint.y, pad.sprint.r, 0, TAU);
     ctx.fillStyle = t.sprintId >= 0 ? 'rgba(255,255,255,0.24)' : 'rgba(10,16,26,0.38)';
@@ -2227,7 +2229,7 @@ function drawTouchUI() {
     ctx.strokeStyle = 'rgba(150,190,240,0.3)'; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.font = 'bold 10px -apple-system,"PingFang SC",system-ui,sans-serif';
-    ctx.fillText('冲', pad.sprint.x, pad.sprint.y);
+    ctx.fillText('衝', pad.sprint.x, pad.sprint.y);
   }
   ctx.restore();
 }
@@ -2242,13 +2244,13 @@ function drawSummary(s) {
   ctx.strokeStyle = 'rgba(120,170,240,0.22)'; ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = w.color; ctx.shadowColor = w.color; ctx.shadowBlur = 24;
   ctx.font = 'bold 46px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText(w.name + ' 获胜！', W / 2, 104);
+  ctx.fillText(w.name + ' 獲勝！', W / 2, 104);
   ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(200,215,240,0.9)';
   ctx.font = '16px ui-monospace,Menlo,monospace';
-  ctx.fillText(s.wins[0] + ' : ' + s.wins[1] + '　用时 ' + Math.round(s.duration) + 's', W / 2, 148);
+  ctx.fillText(s.wins[0] + ' : ' + s.wins[1] + '　用時 ' + Math.round(s.duration) + 's', W / 2, 148);
 
-  const rows = ['命中', '命中率', '伤害', '击毁', '木箱'];
+  const rows = ['命中', '命中率', '傷害', '擊毀', '木箱'];
   const cx0 = W / 2 - 250, cx1 = W / 2 + 250;
   ctx.font = 'bold 14px -apple-system,"PingFang SC",system-ui,sans-serif';
   s.players.forEach((p, i) => {
@@ -2272,11 +2274,11 @@ function drawSummary(s) {
   if (career.matches > 0) {
     ctx.fillStyle = 'rgba(140,170,210,0.62)';
     ctx.font = '12px ui-monospace,Menlo,monospace';
-    ctx.fillText('生涯：' + career.matches + ' 场 · 蓝 ' + career.wins[0] + ' 胜 · 红 ' + career.wins[1] + ' 胜', W / 2, 392);
+    ctx.fillText('生涯：' + career.matches + ' 場 · 藍 ' + career.wins[0] + ' 勝 · 紅 ' + career.wins[1] + ' 勝', W / 2, 392);
   }
   ctx.fillStyle = 'rgba(230,240,255,' + (0.5 + 0.5 * Math.sin(gameTime * 3)) + ')';
   ctx.font = 'bold 16px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('R / 回车 再来一局　·　V 看回放　·　Esc 回主菜单', W / 2, 492);
+  ctx.fillText('R / 回車 再來一局　·　V 看回放　·　Esc 回主菜單', W / 2, 492);
   ctx.restore();
 }
 
@@ -2325,7 +2327,7 @@ function render() {
     ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(190,210,240,0.92)';
     ctx.font = 'bold 20px -apple-system,"PingFang SC",system-ui,sans-serif';
-    ctx.fillText('规则 · ' + classify(modKey).name, W / 2, H / 2 + 84);
+    ctx.fillText('規則 · ' + classify(modKey).name, W / 2, H / 2 + 84);
     ctx.restore();
   }
   if (state === 'paused') drawPauseMenu();
@@ -2343,7 +2345,7 @@ function render() {
     ctx.fillStyle = 'rgba(228,240,255,0.94)';
     ctx.font = 'bold 12px -apple-system,"PingFang SC",system-ui,sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(replayPaused ? '回放暂停 · 空格继续 · Esc 退出' : '回放中 · 空格暂停 · Esc 退出', 52, H - 37);
+    ctx.fillText(replayPaused ? '回放暫停 · 空格繼續 · Esc 退出' : '回放中 · 空格暫停 · Esc 退出', 52, H - 37);
     const prog = replayData ? clamp(replayIdx / replayData.length, 0, 1) : 0;
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     roundRect(ctx, 30, H - 24, 298, 4, 2); ctx.fill();
@@ -2351,7 +2353,7 @@ function render() {
     roundRect(ctx, 30, H - 24, 298 * prog, 4, 2); ctx.fill();
     ctx.restore();
   }
-  if (state === 'replayEnd') drawOverlay('回放结束', '按任意键返回结算', '#8fb6ff');
+  if (state === 'replayEnd') drawOverlay('回放結束', '按任意鍵返回結算', '#8fb6ff');
   drawToast();
 }
 

@@ -42,6 +42,7 @@ canvas { display: block; touch-action: none; user-select: none; -webkit-user-sel
 }
 #parent h2 { margin: 0 0 4px; font-size: 20px; }
 #parent p { margin: 0 0 10px; font-size: 14px; color: #5b6470; line-height: 1.45; }
+#parent p.sum { font-size: 16px; font-weight: 700; color: #2b323b; background: #fff4d6; border-radius: 10px; padding: 8px 12px; line-height: 1.5; }   /* 頂部一行結論（review-1215#2） */
 /* 兩張表並排：1280×720 一屏睇完兩張，唔使捲（窄屏就疊返上下一列，.box 本身可以捲） */
 #parent .tables { display: flex; gap: 20px; align-items: flex-start; }
 #parent .tables .kps { flex: 1 1 auto; }
@@ -471,9 +472,10 @@ const MetroModel = (() => {
     // 搭客模式：唔停就一直撳住慢慢駛過個站（唔罰）；駛過乘客嗰個站，佢會即刻話「過咗站」
     function passStation() {
       if (m.dest && m.dest.idx === m.st && !m.dest.passed) { m.dest.passed = true; m.shake = 1.2; emit('voice', 'dest_over'); }
+      else if (m.dest && m.dest.idx > m.st) m.dest.skip++;   // 自己決定唔停呢個站：之後停啱先算真係認到
       m.st++; m.perfect = true; m.cueSaid = false; m.shortSaid = false; m.wordHint = null; m.fact = null;
       fillPlatform(m.st);
-      emit('voice', 'next_' + station().key);
+      // 搭客模式唔報站名（decisions 1215b D1）：報咗就可以靠「聽兩段聲一樣」停車，唔使睇站牌
     }
 
     // 知識進玩法：站名裡認得的那個字（田/口/中/上/九），進站時放大掛在站牌旁邊，關門前讀一次。
@@ -537,22 +539,25 @@ const MetroModel = (() => {
         const w = m.waiting.splice(m.waiting.findIndex(p => p.id === step.id), 1)[0];
         m.walkers.push({ id: step.id, kind: 'board', x0: w.x, x1: doorX(step.id), t: 0, dur: 0.9 });
       } else if (step.do === 'deliver') {
-        const d = m.dest, self = d.tries === 0 && !d.passed, counts = d.idx < lastSt();
+        const d = m.dest, clean = d.tries === 0 && !d.passed, counts = d.idx < lastSt();
+        // 下一站就係佢個站（中途冇停錯、冇自己駛過任何站）：每個站都停嘅小朋友一樣停得啱，唔證明認得個站名（review-1215b#1）。
+        // 停啱照俾星；停啱定駛過，掌握度兩邊都唔記——只記錯唔記啱，觀塘（永遠係第一位嘅下一站）會越積越似弱項（r17 審查）
+        const near = d.tries === 0 && d.skip === 0, self = clean && !near;
         m.dest = null;
         // 總站嗰位唔計知識點 / 星（見 DEST_STN）：佢一定喺度落車，冇得揀
         if (counts) {
-          kbStop(d.key, self);
+          if (!near) kbStop(d.key, self);
           // first：一程只算「玩咗一次觀塘線」一次（家長記錄嘅次數），唔係每位乘客算一次
-          m.notes.push({ answer: stations()[d.idx].name, self, taps: d.tries + 1, passed: d.passed, first: !m.notedRun });
+          m.notes.push({ answer: stations()[d.idx].name, self, near, taps: d.tries + 1, passed: d.passed, first: !m.notedRun });
           m.notedRun = true;
-          if (self) { m.stars++; emit('sfx', 'star'); }
+          if (clean) { m.stars++; emit('sfx', 'star'); }
         }
         emit('sfx', 'ding'); if (!d.passed) emit('voice', 'dest_ok');
       } else if (step.do === 'shake') {
         m.dest.tries++; m.shake = 2; m.wobble = 0.45;
         emit('sfx', 'boop'); emit('voice', 'dest_no');
       } else if (step.do === 'ask') {
-        m.dest = { id: step.p.id, key: step.p.key, idx: step.p.idx, tries: 0, passed: false };
+        m.dest = { id: step.p.id, key: step.p.key, idx: step.p.idx, tries: 0, passed: false, skip: 0 };
         emit('voice', 'dest_' + step.p.key);
       } else if (step.do === 'done' && destMode()) {
         if (m.st === lastSt()) { reachFinale(); return; }
@@ -613,6 +618,16 @@ const MetroModel = (() => {
       kb[kpId] = rec;
       kg.load(kb);
       m.dirty = true;
+    }
+
+    // 点小熊重听题面（review-1215#11）。地铁嘅人声系排队播，先发 cut 清走未讲完嗰几句，
+    // 否则连拍几下会叠成一串；其余三款嘅 voice() 本身就会打断。唔锁手、唔记帐。
+    function repeatGate() {
+      if (m.phase !== 'gate') return null;
+      m.events.push({ t: 'cut' });
+      const r = kg.repeat();
+      if (!r) m.events.pop();
+      return r;
     }
 
     // 外殼 / QA 的統一入口。閘內答錯只鎖手 + 晃卡 + boop，絕不碰 perfect / stars / 站內重試路徑。
@@ -813,7 +828,8 @@ const MetroModel = (() => {
           // 等多久不固定：要看灯，不能数着秒抢跑
           m.sig = lineDef().signals.includes(m.st) ? { x: (m.st - 0.5) * SEG, green: false, seen: false, wait: 0, need: 2.5 + Math.random() * 1.5 } : null;
           fillPlatform(m.st);
-          emit('voice', 'next_' + station().key);
+          if (destMode()) emit('sfx', 'ding');      // 搭客模式淨係「叮」，唔讀站名（decisions 1215b D1）
+          else emit('voice', 'next_' + station().key);
           if (m.firstDrive) { m.firstDrive = false; emit('voice', 'start'); }
         }
       }
@@ -862,7 +878,7 @@ const MetroModel = (() => {
       report: () => report(m),
       // 統一公開 API（四款一字不差，見 decisions §5）；閘內狀態本身住在閉包的 kg 裡
       gate: () => (m.phase === 'gate' ? kg.view() : null),
-      gateAnswer: answerGate,
+      gateAnswer: answerGate, gateRepeat: repeatGate,
       gateState: () => kg.state(),
       mastery: () => kg.state().mastery });
     return m;
@@ -940,11 +956,14 @@ const MetroAudio = (() => {
     src.start();
   }
 
+  // 掐掉正在说的 + 清空排队
+  function cut() {
+    queue.length = 0;
+    if (current) { const c = current; current = null; c.onended = null; try { c.stop(); } catch (e) {} }
+  }
+
   function voice(name) {
-    if (URGENT.has(name)) {                     // 晚半秒就冲过站了：掐掉正在说的，马上喊
-      queue.length = 0;
-      if (current) { const c = current; current = null; c.onended = null; try { c.stop(); } catch (e) {} }
-    }
+    if (URGENT.has(name)) cut();                // 晚半秒就冲过站了：掐掉正在说的，马上喊
     if (POLITE.has(name) && (current || queue.length)) return;
     if (queue.length >= 4) queue.shift();
     queue.push(name); pump();
@@ -960,7 +979,7 @@ const MetroAudio = (() => {
   function setMuted(v) { muted = v; if (master) master.gain.value = v ? 0 : 1; }
   function pause(v) { if (ctx) (v ? ctx.suspend() : ctx.resume()); }
 
-  return { unlock, sfx, voice, loaded: () => Object.keys(buffers).length, setSpeed, setMuted, pause, isMuted: () => muted };
+  return { unlock, sfx, voice, cut, loaded: () => Object.keys(buffers).length, setSpeed, setMuted, pause, isMuted: () => muted };
 })();
 
 </script>
@@ -1597,12 +1616,14 @@ const MetroRender = (() => {
     const y = n <= 1 ? 570 : 586;
     return { size, boxes: g.choices.map((_, i) => ({ x: x0 + i * (size + gap), y, size })) };
   }
-  // 外殼點擊路由用：回 -1 或「當前顯示的那幾張」裡的下標（熱區比卡大 14，跟全 game 一致）
-  function gateIndex(m, p) {
-    const g = m.gate && m.gate();
-    if (!g) return -1;
-    return gateLayout(g).boxes.findIndex(b =>
-      Math.abs(p.x - b.x) <= b.size / 2 + 14 && Math.abs(p.y - b.y) <= b.size / 2 + 14);
+  // 點小熊 / 下面嘅聲波 = 重聽題面（review-1215#11）。地鐵托盤矮，冇氣泡，熱區就係小熊連聲波嗰一條；
+  // 右緣 328 = 小熊畫出嚟嘅右邊（286 + 40 + 描邊）；3 張卡時第一張實際畫框左緣 333，唔重疊。
+  // 卡放大 14 嘅熱區（左緣 319）會蓋到呢度，所以外殼用 GateSkin.route：先實際畫框、再呢度、最後先放大熱區
+  const GATE_SPEAK = { x: 232, y: 452, w: 96, h: 186 };
+  function gateSpeakHit(m, p) {
+    if (!(m.gate && m.gate())) return false;
+    const B = GATE_SPEAK;
+    return p.x >= B.x && p.x <= B.x + B.w && p.y >= B.y && p.y <= B.y + B.h;
   }
 
   // 題面上方的提示條：排隊找規律 / 兩個排隊上車 / 車廂加減。位置與顏色跟站內 taskBoard 同一套。
@@ -1758,7 +1779,7 @@ const MetroRender = (() => {
     hud(c, m, ui);
   }
 
-  return { W, H, load, draw, mainButton, gateIndex, gateBoxes: m => { const g = m.gate && m.gate(); return g ? gateLayout(g).boxes : []; },
+  return { W, H, load, draw, mainButton, gateSpeakHit, GATE_SPEAK, gateBoxes: m => { const g = m.gate && m.gate(); return g ? gateLayout(g).boxes : []; },
     HORN, MUTE, HOME, CARDS, LINECARDS, DEST };
 })();
 
@@ -1862,7 +1883,7 @@ const MetroRender = (() => {
         s.items.forEach(x => {
           let line = '  ' + [x.game, x.level].filter(Boolean).join(' ');
           if (x.answer && x.kind === 'stop') {             // 地鐵觀塘線搭客：自己睇站牌停車，冇閘門
-            line += '：停站「' + x.answer + '」' + (x.self ? '第一次就停啱'
+            line += '：停站「' + x.answer + '」' + (x.near ? (x.passed ? '駛過咗站，下一站先落車' : '第一次就停啱') + '（下一站就係，唔計入認字）' : x.self ? '第一次就停啱'
               : x.passed ? '駛過咗站，下一站先落車' : '停錯 ' + Math.max(1, (x.taps || 2) - 1) + ' 次先送到');
           } else if (x.answer) {
             line += '：閘門「' + x.answer + '」' + (x.self ? '自己答啱' : '教過');
@@ -1976,6 +1997,9 @@ const MetroRender = (() => {
     .kt-card h1,.kt-card h2{margin:0 0 10px;line-height:1.25}.kt-card p{margin:8px 0 16px;color:#5b6470;line-height:1.55}.kt-done-icon{font-size:54px;line-height:1.2}.kt-remaining{font-size:24px;font-weight:800;color:#164e63}
     .kt-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;border:0;padding:0;margin:14px 0 18px}.kt-options legend{width:100%;margin-bottom:8px;font-weight:700;color:#46505d}.kt-options label{display:block;cursor:pointer}.kt-options input{position:absolute;opacity:0;pointer-events:none}.kt-options span{display:block;padding:9px 13px;border:2px solid #d8dee5;border-radius:12px;background:#fff;font-weight:700}.kt-options input:checked+span{border-color:#087f8c;background:#e3f5f6;color:#075e68}.kt-options input:focus-visible+span{outline:3px solid #f0a51a;outline-offset:2px}
     .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
+    /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上面冇黑邊，胶囊會壓住地鐵線路條中間個站（review-1215b#3）。
+       只有地鐵（shell 加 body.kt-bottom）移去底部正中——地鐵底部係月台地面；紅綠燈底部有過馬路嘅小熊、停車場有銀仔，照舊喺頂（r17 審查） */
+    @media(min-aspect-ratio:16/9){body.kt-bottom .kt-status{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}}
     @media(max-height:420px){.kt-card{padding:16px}.kt-done-icon{font-size:36px}.kt-done-img{width:92px;height:92px}.kt-sum{font-size:13px;padding:6px 10px}.kt-card h1,.kt-card h2{font-size:22px}.kt-card p{margin:5px 0 10px}.kt-options{margin:8px 0 12px}.kt-options span{padding:6px 10px}.kt-status{font-size:14px;padding:5px 11px}}
     @media(prefers-reduced-motion:reduce){.kt-status.kt-low{animation:none}}
   `;
@@ -2033,7 +2057,7 @@ const MetroRender = (() => {
       items.forEach(x => {
         const k = [x.game, x.level].filter(Boolean).join(' ');
         if (k && (x.kind !== 'stop' || x.first)) { if (!count[k]) plays.push(k); count[k] = (count[k] || 0) + 1; }
-        if (x.answer) (x.self ? self : taught).push(String(x.answer));
+        if (x.answer && !x.near) (x.self ? self : taught).push(String(x.answer));   // near：唔證明認得，兩邊都唔算
       });
       const uniq = a => a.filter((v, i) => a.indexOf(v) === i);
       const s = uniq(self), t = uniq(taught).filter(v => s.indexOf(v) < 0);
@@ -2163,14 +2187,14 @@ const MetroRender = (() => {
           const k = [x.game, x.level].filter(Boolean).join(' ');
           // 停站記錄一位乘客一條：只有一程嘅第一條算「玩咗一次」
           if (k && (x.kind !== 'stop' || x.first)) { if (!count[k]) order.push(k); count[k] = (count[k] || 0) + 1; }
-          if (x.answer) { if (x.self) self++; else taught++; }
+          if (x.answer && !x.near) { if (x.self) self++; else taught++; }
         });
         return '<tr><td>' + md(s.start) + ' ' + hm(s.start) + '–' + hm(s.end) + (s.current ? '（今輪）' : '') + '</td><td>' +
           esc(order.map(k => count[k] > 1 ? k + ' ×' + count[k] : k).join('、')) + '</td><td>' + self + ' / ' + taught + '</td></tr>';
       }).join('');
       return '<h2 class="kt-hist-h" style="margin-top:18px">最近 7 次</h2>' +
         '<p>只記喺呢部機，唔會上載。一次＝家長開一輪，或者隔咗兩個鐘再玩。按「複製記錄」可以貼去訊息或者記事簿，每關閘門點咗幾下、去到邊一檔都有。</p>' +
-        (body ? '<table class="kt-hist"><tr><th>時間</th><th>玩咗</th><th>閘門 自己答啱 / 教過</th></tr>' + body + '</table>'
+        (body ? '<table class="kt-hist"><tr><th>時間</th><th>玩咗</th><th>自己答啱 / 教過</th></tr>' + body + '</table>'
           : '<p>未有記錄，玩完一關就會有。</p>') +
         '<button type="button" class="kt-copy" data-role="copy" style="margin-right:10px">複製記錄</button>';
     }
@@ -2380,17 +2404,22 @@ const MetroRender = (() => {
       }
       cur.stage = s;
       cur.idle = 0;
-      if (s === 1) {
-        // hint：一次读完「再试一次 + 题面 + 每个选项的名字」。星星不识字，只听得到声音，
-        // 所以这里念的是**全部**选项（画面这时还是 3 张，只是错的灰掉）。
-        say([retryVoice].concat(cur.q, voiceOf(cur.all)));
-      } else if (s === 2) {
-        // narrow：题面 + **裁剪后**留在画面上的那两张（cur.visible 此刻已经移好了）。
-        // 千万别用 cur.all —— 那会把已经飞走的选项又念一遍，画面上却没有它。
-        say(['gate_two'].concat(cur.q, voiceOf(visibleCards())));
-      } else if (s === 3) {
-        say(['gate_show'].concat(answerVoice()));
-      }
+      // hint 档入档时先讲「再试一次」；repeat() 重听唔讲（佢冇答错）
+      say((s === 1 ? [retryVoice] : []).concat(stageVoice()));
+    }
+
+    // 「呢一档」嘅题面读法：入档（goStage）同重听（repeat）共用，保证两边念嘅系同一份
+    function stageVoice() {
+      const s = cur.stage;
+      // ask：开题嗰句 + 题面
+      if (s === 0) return ['gate_ask'].concat(cur.q);
+      // hint：题面 + 每个选项的名字。星星不识字，只听得到声音，
+      // 所以这里念的是**全部**选项（画面这时还是 3 张，只是错的灰掉）。
+      if (s === 1) return cur.q.concat(voiceOf(cur.all));
+      // narrow：题面 + **裁剪后**留在画面上的那两张（cur.visible 此刻已经移好了）。
+      // 千万别用 cur.all —— 那会把已经飞走的选项又念一遍，画面上却没有它。
+      if (s === 2) return ['gate_two'].concat(cur.q, voiceOf(visibleCards()));
+      return ['gate_show'].concat(answerVoice());
     }
 
     // 「按剩余可移走的错选项数决定下一档」，不要写死 stage+1：
@@ -2425,7 +2454,7 @@ const MetroRender = (() => {
       r.lastLevel = level(arg.level !== undefined ? arg.level : env.level);
       r.lastTs = nowOf(arg);
       r.mastered = mastered(r);
-      say(['gate_ask'].concat(cur.q));
+      say(stageVoice());
       return true;
     }
 
@@ -2476,6 +2505,16 @@ const MetroRender = (() => {
       emit('sfx', 'boop');
       descend();
       return 'teach';
+    }
+
+    // 点小熊 / 气泡 = 重听（review-1215#11）。只重念当档题面，唔记错、唔加 attempts、唔落档；
+    // 清 idle：佢喺度听，唔系走神（同灰卡 nudge 唔清 idle 唔同——灰卡系「拍错」，呢度系「想再听」）。
+    // 返回 'repeat' | null（未开题 / 已经答啱）
+    function repeat() {
+      if (!cur || cur.opened) return null;
+      cur.idle = 0;
+      say(stageVoice());
+      return 'repeat';
     }
 
     // 返回 null | 'open'。'open' = 可以进 levelDone 了。全程只有「答对 + hold 满」才会 'open'：
@@ -2628,7 +2667,7 @@ const MetroRender = (() => {
       return fewest;
     }
 
-    return { start, answer, abort, tick, view, state, load, dump, pick };
+    return { start, answer, repeat, abort, tick, view, state, load, dump, pick };
   }
 
   // 家長記錄「狀態」：四款同一套字眼「未考／教過／自己識」（decisions 1215 D7；判定順序見 docs/knowledge-gate-decisions.md §12）。
@@ -2647,7 +2686,26 @@ const MetroRender = (() => {
     return STATUS.none;   // 有 seen 但一個答案都冇結算（開咗閘就走）：冇證據就當未考
   }
 
-  return { create, mastered, clampKb, status, STATUS, STAGES, CAP, newRec };
+  // 家長記錄頂部一行結論（review-1215#2）。rows = [{ label, state }]，state 係 status() 嘅字眼，
+  // 照面板原本嘅次序傳入（弱項排先嗰款就係弱項先）。「自己識」只認 mastered；未夠穩算「教緊」。
+  // 回傳純文字，外殼自己 escape。
+  function summary(rows, max) {
+    max = max || 6;
+    const self = [], learning = [];
+    let none = 0;
+    (rows || []).forEach(function (r) {
+      if (r.state === STATUS.self) self.push(r.label);
+      else if (r.state === STATUS.none) none++;
+      else learning.push(r.label);
+    });
+    const list = function (a) {
+      return a.length ? a.slice(0, max).join('、') + (a.length > max ? ' 等 ' + a.length + ' 個' : '') : '未有';
+    };
+    return { self: self, learning: learning, none: none,
+      text: '自己識：' + list(self) + ' ／ 教緊：' + list(learning) + ' ／ 未考 ' + none + ' 個' };
+  }
+
+  return { create, mastered, clampKb, status, STATUS, summary, STAGES, CAP, newRec };
 });
 
 </script>
@@ -2730,7 +2788,26 @@ const MetroRender = (() => {
     c.restore();
   }
 
-  const api = { SPEC, anchors, panel, bubble, waves, card, rr };
+  // 点小熊或者气泡 = 重听题面（review-1215#11）。热区比画出嚟大 14，同卡一致；外壳要先判卡再判呢度
+  function speakHit(A, p) {
+    const b = A.bear, B = A.bubble, pad = 14;
+    if (Math.hypot(p.x - b.x, p.y - b.y) <= b.r + pad) return true;
+    return p.x >= B.x - pad && p.x <= B.x + B.w + pad && p.y >= B.y - pad && p.y <= B.y + B.h + pad;
+  }
+
+  // 閘內一下點擊落去邊：回卡嘅下標、'speak'（重聽）或者 null。
+  // 次序：卡嘅實際畫框 → 小熊 / 氣泡 → 卡放大 pad 嘅熱區。放大熱區會蓋過小熊右邊緣（地鐵）
+  // 同氣泡右下角（停車場剩一張卡），孩子想再聽一次唔可以變成答題（review r12 must-fix）
+  function route(p, rects, speak, pad) {
+    const inR = (r, d) => p.x >= r.x - d && p.x <= r.x + r.w + d && p.y >= r.y - d && p.y <= r.y + r.h + d;
+    let i = rects.findIndex(r => inR(r, 0));
+    if (i >= 0) return i;
+    if (speak(p)) return 'speak';
+    i = pad ? rects.findIndex(r => inR(r, pad)) : -1;
+    return i >= 0 ? i : null;
+  }
+
+  const api = { SPEC, anchors, panel, bubble, waves, card, rr, speakHit, route };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.GateSkin = api;
 })(typeof window !== 'undefined' ? window : null);
@@ -2776,6 +2853,7 @@ if (typeof module !== 'undefined') module.exports = TripLink;
   // 到钟：小熊讲「時間到喇」，等佢讲完（3 秒）先停声音
   let timeupUntil = 0;
   let notedLine = -1;
+  document.body.classList.add('kt-bottom');   // 手機打橫時時鐘胶囊落底，唔壓線路條中間個站（review-1215b#3）
   const clock = KidsTime.mount({ doneImage: 'data:image/png;base64,' + ASSETS.img.bear_sleep,
     onTimeUp: () => { timeupUntil = performance.now() + 3000; MetroAudio.voice('timeup'); } });
   const HOME_HOLD = 0.8;
@@ -2861,10 +2939,11 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     const lineRows = r.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' +
       (l.stars ? '★'.repeat(l.stars) + '☆'.repeat(l.max - l.stars) : '—') + ' ' + l.stars + ' / ' + l.max + '</td></tr>').join('');
     panel.innerHTML = '<div class="box"><h2>家長面板</h2>' +
-      '<p>答錯多嘅知識點排最前，未考過嘅都會列出。狀態：未考＝仲未考過；教過＝答錯過，或者要靠提示先答得出；自己識（未夠穩）＝自己答對過但未夠三次；自己識＝至少考過三次、連續兩次自己答對。' +
+      '<p class="sum">' + esc(KnowledgeGate.summary(r.kps).text) + '</p>' +   // 第一眼結論（review-1215#2）
+      '<p>答錯多嘅知識點排最前，未考過嘅都會列出。狀態：未考＝仲未考過；教過＝答錯過，或者要靠提示先答得出；自己識（未夠穩）＝自己答啱過但未夠三次；自己識＝至少考過三次、連續兩次自己答啱。' +
       '星星係每條線最高嗰次（最多 4 粒；觀塘線搭客版最多 2 粒，第一次就停啱乘客個站先有）。</p>' +
       '<div class="tables">' +
-      '<table class="kps"><tr><th>知識點</th><th>自己答對</th><th>教過</th><th>答錯</th><th>狀態</th></tr>' + rows + '</table>' +
+      '<table class="kps"><tr><th>知識點</th><th>自己答啱</th><th>教過</th><th>答錯</th><th>狀態</th></tr>' + rows + '</table>' +
       '<table class="lines"><tr><th>路線</th><th>星級</th></tr>' + lineRows + '</table>' +
       '</div>' + clock.historyHTML() + '<button id="parentClose">關閉</button></div>';
     clock.wireHistory(panel);
@@ -2929,8 +3008,11 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     if (m.dest && p.x >= D.x && p.x <= D.x + D.w && p.y >= D.y && p.y <= D.y + D.h) return m.tapDest();   // 重聽乘客想去邊
     if (m.phase === 'gate') {
       // 只認當前顯示的那幾張：舞台上的卡就是答案（3 張 → 2 張 → 1 張）
-      const i = MetroRender.gateIndex(m, p);
-      if (i >= 0) m.gateAnswer(i);          // 落盤由 frame() 看 m.dirty 統一處理
+      // 次序：卡實際畫框 → 小熊（重聽）→ 卡放大 14 嘅熱區（shared/gate-skin.js route）
+      const rects = MetroRender.gateBoxes(m).map(b => ({ x: b.x - b.size / 2, y: b.y - b.size / 2, w: b.size, h: b.size }));
+      const i = GateSkin.route(p, rects, q => MetroRender.gateSpeakHit(m, q), 14);
+      if (i === 'speak') m.gateRepeat();
+      else if (i !== null) m.gateAnswer(i);   // 落盤由 frame() 看 m.dirty 統一處理
       return;
     }
     if (m.phase === 'task') {
@@ -2988,7 +3070,7 @@ if (typeof module !== 'undefined') module.exports = TripLink;
       if (ui.homeT > 0 && (ui.homeT += dt) >= HOME_HOLD) { ui.homeT = 0; homeId = null; release(); goHome(); }
       if (parentDown && holdProgress() >= 1) { parentDown = 0; parentId = null; showParent(false); }
       if (panel.hidden) {
-        m.update(dt).forEach(ev => (ev.t === 'voice' ? MetroAudio.voice(ev.name) : MetroAudio.sfx(ev.name)));
+        m.update(dt).forEach(ev => (ev.t === 'voice' ? MetroAudio.voice(ev.name) : ev.t === 'cut' ? MetroAudio.cut() : MetroAudio.sfx(ev.name)));
         // 落盤時機：model 說掌握度 / best 有變（開閘、答題、出閘、中途回家）才存，不是每幀存
         if (m.dirty) {
           m.dirty = false;
