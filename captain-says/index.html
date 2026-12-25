@@ -555,6 +555,7 @@ const Layout = {
   bubble: { x: 176, y: 214, w: 118, h: 60 },
   home: { x: 40, y: 36, r: 24 },
   mute: { x: 920, y: 36, r: 24 },
+  stars: { x: 872, y: 36, r: 14, gap: 35 },          // 最右一粒貼住喇叭、向左排：最多 8 粒都要喺頂部正中嘅時鐘膠囊右邊
   parent: { x: 920, y: 100 },                        // 家长记录入口（DOM 钮，shared/parent-button.js）
   splashPlay: { x: 480, y: 350, r: 84 },
   titleBear: { x: 150, y: 110, r: 56 },
@@ -802,10 +803,10 @@ const SimonRender = (() => {
   function hud(c, g) {
     const m = g.m;
     homeBtn(c, g); mute(c, g);
+    const S = L.stars;
     for (let i = 0; i < m.n; i++) {
-      // 正中顶係家长时钟胶囊（kids-time），星星排喺佢同喇叭之间
-      const x = 715 + (i - (m.n - 1) / 2) * 36, done = i < m.stars.length;
-      star(c, x, 36, 14, done ? (m.stars[i] ? '#ffd24a' : '#8a939e') : 'rgba(255,255,255,.28)', done && m.stars[i] ? '#c98a00' : null);
+      const x = S.x - (m.n - 1 - i) * S.gap, done = i < m.stars.length;
+      star(c, x, S.y, S.r, done ? (m.stars[i] ? '#ffd24a' : '#8a939e') : 'rgba(255,255,255,.28)', done && m.stars[i] ? '#c98a00' : null);
     }
   }
 
