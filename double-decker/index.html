@@ -706,6 +706,7 @@ const Layout = {
   bus: { x: 60, y: 112, w: 470, h: 330 },
   seatX: [96, 192, 288],          // 相对车身左边
   deckY: { up: 196, down: 346 },
+  strip: { x: 80, y: 4, w: 778, h: 72 },   // 頂部路線條
   door: { dx: 368, w: 60 },
   decks: { up: { x: 60, y: 124, w: 470, h: 142 }, down: { x: 60, y: 276, w: 470, h: 160 } },
   stopX: 612,
@@ -1060,7 +1061,7 @@ const BusRender = (() => {
   function routeStrip(c, g) {
     const m = g.m, n = m.route.length, x0 = 130, x1 = 820, y = 40;
     const xs = m.route.map((_, i) => x0 + (x1 - x0) * i / (n - 1));
-    c.fillStyle = 'rgba(255,255,255,.9)'; rr(c, 80, 4, 778, 72, 18); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.9)'; rr(c, L.strip.x, L.strip.y, L.strip.w, L.strip.h, 18); c.fill();
     c.strokeStyle = '#8b96a3'; c.lineWidth = 6; c.beginPath(); c.moveTo(xs[0], y); c.lineTo(xs[n - 1], y); c.stroke();
     // 每段路一颗星（画在线中间）
     for (let i = 1; i < n; i++) {
@@ -1668,18 +1669,20 @@ const BusRender = (() => {
   }
 
   const CSS = `
-    .kt-status{position:fixed;z-index:40;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;border:2px solid rgba(255,255,255,.85);border-radius:999px;background:rgba(31,39,51,.88);color:#fff;padding:7px 14px;font:700 17px/1.2 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;box-shadow:0 3px 12px rgba(0,0,0,.18);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+    .kt-status{position:fixed;z-index:40;top:max(8px,env(safe-area-inset-top));left:50%;translate:-50% 0;display:flex;align-items:center;gap:8px;border:2px solid rgba(255,255,255,.85);border-radius:999px;background:rgba(31,39,51,.88);color:#fff;padding:7px 14px;font:700 17px/1.2 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;box-shadow:0 3px 12px rgba(0,0,0,.18);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
     .kt-status small{font-size:12px;font-weight:600;opacity:.8}.kt-status.kt-low{background:#a43b16;animation:kt-pulse 1s ease-in-out infinite}
-    @keyframes kt-pulse{50%{transform:translateX(-50%) scale(1.05)}}
+    @keyframes kt-pulse{50%{scale:1.05}}
     .kt-layer{position:fixed;z-index:60;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(22,29,38,.76);font-family:-apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;color:#273241}
     .kt-layer[hidden]{display:none}.kt-card{width:min(520px,94vw);max-height:90vh;overflow:auto;box-sizing:border-box;background:#fffdf7;border-radius:24px;padding:24px;text-align:center;box-shadow:0 16px 60px rgba(0,0,0,.28)}
     .kt-card h1,.kt-card h2{margin:0 0 10px;line-height:1.25}.kt-card p{margin:8px 0 16px;color:#5b6470;line-height:1.55}.kt-done-icon{font-size:54px;line-height:1.2}.kt-remaining{font-size:24px;font-weight:800;color:#164e63}
     .kt-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;border:0;padding:0;margin:14px 0 18px}.kt-options legend{width:100%;margin-bottom:8px;font-weight:700;color:#46505d}.kt-options label{display:block;cursor:pointer}.kt-options input{position:absolute;opacity:0;pointer-events:none}.kt-options span{display:block;padding:9px 13px;border:2px solid #d8dee5;border-radius:12px;background:#fff;font-weight:700}.kt-options input:checked+span{border-color:#087f8c;background:#e3f5f6;color:#075e68}.kt-options input:focus-visible+span{outline:3px solid #f0a51a;outline-offset:2px}
     .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
     .kt-rest{margin:2px 0 14px;font-size:14px;color:#5b6470}.kt-rest summary{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:700;cursor:pointer}.kt-rest summary::before{content:"＋";margin-right:6px}.kt-rest[open] summary::before{content:"－"}.kt-rest summary::-webkit-details-marker{display:none}.kt-rest p{margin:0 0 8px;line-height:1.6}
-    /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上面冇黑邊，胶囊會壓住地鐵線路條中間個站（review-1215b#3）。
-       只有地鐵（shell 加 body.kt-bottom）揸車時移去底部正中、選線頁（kt-left）移去左上角——地鐵底部係月台地面；紅綠燈底部有過馬路嘅小熊、停車場有銀仔，照舊喺頂（r17 審查） */
-    @media(min-aspect-ratio:16/9){body.kt-bottom .kt-status{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}body.kt-left .kt-status{left:max(8px,env(safe-area-inset-left));transform:none}}
+    /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上下冇黑邊，胶囊一定落喺畫面入面，冇一個位五款每一版都吉。
+       所以平時喺頂部正中，嗰度有嘢睇或者有嘢撳嗰版就由各款 shell 喺 body 加 class 搬走：kt-bottom 底部正中、kt-left 左上角、kt-side 左邊中間。
+       每版壓唔壓住嘢由 shared/browser-time.test.js 逐個尺寸量。定位用 translate、脈動用 scale，兩個都唔好用 transform：脈動會冚咗定位，或者將位移一齊放大，胶囊會左右走位 */
+    @media(min-aspect-ratio:16/9){body.kt-bottom .kt-status{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}body.kt-left .kt-status{left:max(8px,env(safe-area-inset-left));translate:none}
+      body.kt-side .kt-status{top:50%;left:max(8px,env(safe-area-inset-left));translate:0 -50%}}
     @media(max-height:420px){.kt-card{padding:16px}.kt-done-icon{font-size:36px}.kt-done-img{width:92px;height:92px}.kt-sum{font-size:13px;padding:6px 10px}.kt-card h1,.kt-card h2{font-size:22px}.kt-card p{margin:5px 0 10px}.kt-options{margin:8px 0 12px}.kt-options span{padding:6px 10px}.kt-status{font-size:14px;padding:5px 11px}}
     @media(prefers-reduced-motion:reduce){.kt-status.kt-low{animation:none}}
   `;
@@ -2831,6 +2834,8 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now;
     const home = ['splash', 'title', 'depot'].includes(g.m.phase);
+    // 手機打橫時時鐘胶囊擺邊：成程車頂都有路線條（車廠係個標題、過關頁係小熊），底先係馬路；閘題啲卡落到好低，嗰版擺返頂
+    document.body.classList.toggle('kt-bottom', g.m.phase !== 'gate');
     // 关中间到钟：玩完呢关（到过关页）先休息
     clock.tick(!paused && panel.hidden && !home, !home && g.m.phase !== 'levelDone');
     const blocked = paused || document.hidden || clock.blocked || clock.dialogOpen;

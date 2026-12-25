@@ -20,10 +20,18 @@
   canvas{width:min(100vw - 22px,(100vh - 22px)*1.6);width:min(100vw - 22px,(100dvh - 22px)*1.6);aspect-ratio:8/5;
     display:block;border-radius:14px;touch-action:none;
     box-shadow:0 0 0 1px #1b2436, 0 24px 70px -20px rgba(0,0,0,.9), 0 0 120px -40px rgba(90,160,255,.35);}
+  /* 手機直向時畫面得返一條、字得 4px：同另外幾款一樣叫人打橫。淨係觸屏機先出——電腦窄高視窗用鍵盤 / 手掣玩緊，唔好擋住（條件同腳本 upright 一樣） */
+  #rotate{display:none;position:fixed;inset:0;background:#07090f;flex-direction:column;gap:18px;align-items:center;justify-content:center;}
+  #rotate i{display:block;width:90px;height:150px;border:8px solid #fff;border-radius:18px;animation:turn 2s ease-in-out infinite;}
+  @keyframes turn{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}
+  #rotate p{margin:0;color:#fff;font:700 20px/1.4 "PingFang HK","PingFang TC","Noto Sans TC",sans-serif;}
+  #rotate a{color:#9fdde3;font:600 16px/1.4 "PingFang HK","PingFang TC","Noto Sans TC",sans-serif;padding:10px 14px;}
+  @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="cv"></canvas></div>
+<div id="rotate"><i></i><p>請打橫部機</p><a id="rotateHub" href="../">返遊戲合集</a></div>
 <script>
 (function () {
 'use strict';
@@ -196,7 +204,8 @@ addEventListener('keydown', (e) => {
   onGlobalKey(e.code);
 }, { passive: false });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); releaseTouchAll(); hubAt = -1; });
+const dropInput = () => { keys.clear(); releaseTouchAll(); hubAt = -1; };
+addEventListener('blur', dropInput);
 
 function onGlobalKey(code) {
   if (code === 'KeyM') { toggleMute(); toast(muted ? '已靜音' : '聲音已開啓'); return; }
@@ -1591,6 +1600,9 @@ function endReplay() {
 let last = 0, acc = 0;
 
 lanInit();
+document.getElementById('rotateHub').hidden = !hubOn();
+
+const upright = matchMedia('(orientation: portrait) and (pointer: coarse)');
 
 function step(dt) {
   gameTime += dt;
@@ -1644,6 +1656,9 @@ function loop(ts) {
   const raw = Math.min(0.1, (ts - last) / 1000 || 0.016);
   last = ts;
   acc += raw;
+  // 直向：畫面俾「請打橫部機」遮住，乜都唔行。打緊就入暫停選單，轉返橫由人撳「繼續」，唔會手指未擺好就開打；
+  // 回放冇暫停選單可以撳，淨係停住，轉返橫自己接落去
+  if (upright.matches) { if (!replayActive) pauseGame(); dropInput(); acc = 0; }
   let guard = 0;
   while (acc >= STEP && guard < 8) { acc -= STEP; step(STEP); guard++; }
   if (guard >= 8) acc = 0;
