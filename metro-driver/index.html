@@ -5,10 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>地鐵小司機</title>
+<meta name="description" content="一開就企喺月台：荃灣線、觀塘線全線真站，自己揸到總站，喺太子、旺角轉車。">
+<link rel="canonical" href="https://games.latentyonder.com/metro-driver/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="地鐵小司機">
+<meta property="og:description" content="一開就企喺月台：荃灣線、觀塘線全線真站，自己揸到總站，喺太子、旺角轉車。">
+<meta property="og:image" content="https://games.latentyonder.com/thumbs/metro-driver.jpg">
+<meta property="og:url" content="https://games.latentyonder.com/metro-driver/">
 <style>
 html, body { margin: 0; height: 100%; background: #1f2733; overflow: hidden; overscroll-behavior: none; }
 #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+canvas {
+  /* 素材未收完、shell 未 fit() 之前就係最終大細，唔好成頁跳一下；dvh 係為咗 iPhone 收埋工具列 */
+  width: min(100vw, 177.78vh); width: min(100vw, 177.78dvh); aspect-ratio: 16 / 9;
+  display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
 #rotate { position: fixed; inset: 0; display: none; flex-direction: column; gap: 18px; align-items: center; justify-content: center; background: #1f2733; }
 #rotate svg { width: 40vw; max-width: 220px; animation: tilt 1.8s ease-in-out infinite; }
 @keyframes tilt { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
@@ -17,6 +28,7 @@ canvas { display: block; touch-action: none; user-select: none; -webkit-user-sel
    長按 1.5 秒才開，圓環就是長按進度。 */
 #parentOpen {
   position: fixed; z-index: 45; display: flex; align-items: center; justify-content: center;
+  visibility: hidden;   /* 位置由 placeParent() 定，擺好先顯示 */
   width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%;
   background: rgba(255, 255, 255, .9); color: #3d4654; box-shadow: 0 3px 12px rgba(0, 0, 0, .18);
   touch-action: none; user-select: none; -webkit-user-select: none;
@@ -52,6 +64,9 @@ canvas { display: block; touch-action: none; user-select: none; -webkit-user-sel
 #parent th { font-weight: 700; color: #46505d; background: #f4f6f8; }
 #parent .tables .kps td:not(:first-child) { text-align: center; }
 #parent .tables .lines td:last-child { text-align: right; }
+#parent .trips { margin-bottom: 12px; }
+#parent .trips td:last-child { white-space: normal; line-height: 1.5; }
+#parent h2.sec { margin-top: 18px; font-size: 17px; }
 @media (max-width: 720px) { #parent .tables { display: block; } #parent .tables .lines { margin-top: 14px; } }
 #parent button {
   margin-top: 14px; padding: 10px 26px; border: 0; border-radius: 12px;
@@ -69,14 +84,20 @@ canvas { display: block; touch-action: none; user-select: none; -webkit-user-sel
 #rotate p { margin: 0; color: #fff; font: 700 20px/1.4 "PingFang HK", "PingFang TC", "Noto Sans TC", sans-serif; }
 #rotate a { color: #9fdde3; font: 600 16px/1.4 "PingFang HK", "PingFang TC", "Noto Sans TC", sans-serif; padding: 10px 14px; }
 
+#boot { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; background: inherit; }
+#boot svg { width: 132px; height: 132px; animation: boot 1.2s ease-in-out infinite; }
+#boot p { margin: 0; color: #c9d1da; font: 700 17px/1.4 "PingFang HK", "PingFang TC", "Noto Sans TC", sans-serif; }
+@keyframes boot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@media (prefers-reduced-motion: reduce) { #boot svg { animation: none; } }
 </style>
 </head>
 <body>
+<div id="boot" role="status"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="30" cy="46" r="14" fill="#8a5a34"/><circle cx="90" cy="46" r="14" fill="#8a5a34"/><circle cx="60" cy="68" r="38" fill="#a9713f"/><ellipse cx="60" cy="82" rx="17" ry="13" fill="#f0d9bd"/><circle cx="46" cy="66" r="4.5" fill="#2b323b"/><circle cx="74" cy="66" r="4.5" fill="#2b323b"/><ellipse cx="60" cy="77" rx="6" ry="4.5" fill="#2b323b"/><path d="M53 86q7 6 14 0" fill="none" stroke="#2b323b" stroke-width="3" stroke-linecap="round"/><path d="M22 46q4-30 38-30t38 30q-38-13-76 0z" fill="#0b7285"/><path d="M20 47q40-15 80 0l-4 8q-36-13-72 0z" fill="#ffd24a"/><circle cx="60" cy="29" r="7" fill="#ffd24a"/></svg><p>載入緊…</p></div>
 <div id="stage"><canvas id="cv" role="application" aria-label="地鐵小司機：按住開車，放手停車，到站開門接乘客"></canvas></div>
 <div id="rotate"><svg viewBox="0 0 100 100"><rect x="30" y="10" width="40" height="80" rx="8" fill="none" stroke="#fff" stroke-width="5"/><circle cx="50" cy="80" r="3" fill="#fff"/></svg><p>請打橫部機</p><a href="../">返遊戲合集</a></div>
 <!-- 家長面板入口：右下角固定小圖示，長按 1.5 秒開（位置由 shell 的 placeParent() 對齊畫布）。
      只畫圖不寫字：遊戲畫面本身照舊不出現任何句子。 -->
-<button id="parentOpen" type="button" aria-label="家長面板：長按圖示 1.5 秒，或按 P 鍵打開" title="家長面板">
+<button id="parentOpen" type="button" aria-label="家長記錄：長按圖示 1.5 秒，或按 P 鍵打開" title="家長記錄">
 <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
 <circle id="parentRing" cx="50" cy="50" r="43"></circle>
 <circle class="glyph" cx="50" cy="33" r="10"></circle>
@@ -179,7 +200,8 @@ const MetroModel = (() => {
   ];
   // ── 一張真港鐵（feat-real-mtr，1216 破局 #7）──────────────────────────────
   // 全線、站序同真港鐵一樣；冇三選一小任務、冇出口閘、冇星。每個方向一條「行程」，
-  // xfer = 喺邊個站可以同月台轉去邊條行程（真實：落中環方向喺太子、去荃灣方向喺旺角同觀塘線同一個月台）；
+  // xfer = 喺邊個站可以同月台轉去邊條行程（跟港鐵車站位置圖：太子係反方向同月台——往中環對往調景嶺、往荃灣對往黃埔；
+  // 旺角係同方向——往中環對往黃埔、往荃灣對往調景嶺）；
   // back = 到咗總站掉頭行嘅反方向。站 key 同舊線共用（太子 pe、旺角 mk……），小知識 / 認字跟住站走
   const TWL_FULL = [['twn', '荃灣'], ['twh', '大窩口'], ['kwh', '葵興'], ['kwf', '葵芳'], ['lak', '荔景'], ['mef', '美孚'],
     ['lck', '荔枝角'], ['csw', '長沙灣'], ['ssp', '深水埗'], ['pe', '太子'], ['mk', '旺角'], ['ymt', '油麻地'],
@@ -190,10 +212,10 @@ const MetroModel = (() => {
   const run = (key, base, name, color, theme, list, xfer, back) => ({ key, base, name, color, theme, net: true, starMax: 0,
     signals: [4, 9, 13], zone: 70, xfer, back, stations: list.map(([k, n]) => S(k, n, [], [], null)) });
   const NET = [
-    run('twl_s', 'twl', '荃灣線', '#e3342f', 'night', TWL_FULL, { pe: 'ktl_w' }, 'twl_n'),
-    run('twl_n', 'twl', '荃灣線', '#e3342f', 'night', TWL_FULL.slice().reverse(), { mk: 'ktl_e' }, 'twl_s'),
-    run('ktl_w', 'ktl', '觀塘線', '#2fb45a', 'day', KTL_FULL, { pe: 'twl_s' }, 'ktl_e'),
-    run('ktl_e', 'ktl', '觀塘線', '#2fb45a', 'day', KTL_FULL.slice().reverse(), { mk: 'twl_n' }, 'ktl_w')
+    run('twl_s', 'twl', '荃灣線', '#e3342f', 'night', TWL_FULL, { pe: 'ktl_e', mk: 'ktl_w' }, 'twl_n'),
+    run('twl_n', 'twl', '荃灣線', '#e3342f', 'night', TWL_FULL.slice().reverse(), { pe: 'ktl_w', mk: 'ktl_e' }, 'twl_s'),
+    run('ktl_w', 'ktl', '觀塘線', '#2fb45a', 'day', KTL_FULL, { pe: 'twl_n', mk: 'twl_s' }, 'ktl_e'),
+    run('ktl_e', 'ktl', '觀塘線', '#2fb45a', 'day', KTL_FULL.slice().reverse(), { pe: 'twl_s', mk: 'twl_n' }, 'ktl_w')
   ];
   // m.line 索引入 ALL：0–7 = 選線頁嗰 8 條（唔郁）、8 起 = 全港鐵行程
   const ALL = LINES.concat(NET);
@@ -407,7 +429,9 @@ const MetroModel = (() => {
       const n = Number(best[bestKey(l)]);               // 0 星不建鍵（跟 snapshot 一致），缺項就是 0
       return { key: l.key, name: l.name, max: starMax(l), stars: isFinite(n) && n > 0 ? Math.min(starMax(l), Math.floor(n)) : 0 };
     });
-    return { kps: rows.map(x => x.row), lines };
+    const seen = (m && m.seen) || {};
+    return { kps: rows.map(x => x.row), lines,
+      net: { seen: Object.keys(seen).filter(k => seen[k] && NET_KEYS.has(k)).length, total: NET_KEYS.size } };   // 太子、旺角、油麻地兩條線共用，只計一次
   }
 
   function create(rng0) {
@@ -980,14 +1004,17 @@ if (typeof module !== 'undefined') module.exports = MetroModel;
 const MetroAudio = (() => {
   let ctx = null, master = null, motor = null, motorGain = null;
   let muted = false, current = null;
-  const buffers = {}, queue = [];
+  const buffers = {}, queue = [], failed = new Set();
   // 可有可无的提醒：有人在说话就不插嘴。again 不在里面 —— 它是闸门第 1 次答错的教学反馈
   // （先念「再試一次」再念题面），必须打断上一句；被 POLITE 丢掉的话孩子一点反馈都听不到（G4）。
   const POLITE = new Set(['wait']);
   const URGENT = new Set(['release']);
 
   function unlock() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    // iPhone / iPad 開咗靜音掣，網頁聲默認會靜埋；聲明係「播放」就照出聲（題目淨係得語音，冇聲就玩唔到）
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 舊瀏覽器冇呢個 */ }
+    // iOS 俾來電 / Siri 打斷之後係 interrupted，唔係 suspended
+    if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
@@ -1000,7 +1027,7 @@ const MetroAudio = (() => {
     Object.keys(voices).forEach(name => {
       const bin = atob(voices[name]), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      ctx.decodeAudioData(bytes.buffer, buf => { buffers[name] = buf; pump(); }, () => {});
+      ctx.decodeAudioData(bytes.buffer, buf => { buffers[name] = buf; pump(); }, () => { failed.add(name); pump(); });
     });
   }
 
@@ -1029,8 +1056,8 @@ const MetroAudio = (() => {
   function pump() {
     if (!ctx || current || !queue.length) return;
     const name = queue[0];
-    if (!buffers[name]) {                       // 还没解码完就等；压根没有这句就跳过
-      if (!(window.ASSETS && ASSETS.voice && ASSETS.voice[name])) { queue.shift(); pump(); }
+    if (!buffers[name]) {                       // 还没解码完就等；压根没有这句、或者解码失败就跳过（不跳就永远卡在队头，后面全部没声）
+      if (failed.has(name) || !(window.ASSETS && ASSETS.voice && ASSETS.voice[name])) { queue.shift(); pump(); }
       return;
     }
     queue.shift();
@@ -1080,6 +1107,8 @@ const MetroRender = (() => {
   const RAINBOW = ['#ff5e5e', '#ffa53d', '#ffe14d', '#5fd16e', '#4aa8ff', '#9b6fe0'];
   const BTN = { x: 1140, y: 585, r: 95 }, BTN_MID = { x: 640, y: 480, r: 95 };
   const HORN = { x: 105, y: 615, r: 60 }, MUTE = { x: 1225, y: 50, r: 32 }, HOME = { x: 52, y: 46, r: 30 };
+  const HUB = { x: 52, y: 122, r: 30 };   // 選線頁：返遊戲合集（手機打橫時左上角係時鐘膠囊，去到 y≈75，所以擺低啲）
+  const BTN_DARK = '#5b6470';   // 返主頁、喇叭：五款同一套深灰底白圖
   const CARDS = [400, 640, 880].map(x => ({ x, y: 585 }));
   // 觀塘線搭客：乘客舉住嘅目的地卡（左上，喺回主頁掣下面；點佢重聽「我要去 X」）
   const DEST = { x: 20, y: 96, w: 300, h: 118 };
@@ -1513,9 +1542,9 @@ const MetroRender = (() => {
   }
 
   function muteButton(c, ui, m) {
-    round(c, MUTE, 'rgba(255,255,255,.9)', false, cc => {
-      cc.fillStyle = '#3d4654'; cc.beginPath(); cc.moveTo(-14, -6); cc.lineTo(-6, -6); cc.lineTo(4, -14); cc.lineTo(4, 14); cc.lineTo(-6, 6); cc.lineTo(-14, 6); cc.closePath(); cc.fill();
-      cc.strokeStyle = ui.muted ? '#e3342f' : '#3d4654'; cc.lineWidth = 4; cc.beginPath();
+    round(c, MUTE, BTN_DARK, false, cc => {
+      cc.fillStyle = '#fff'; cc.beginPath(); cc.moveTo(-14, -6); cc.lineTo(-6, -6); cc.lineTo(4, -14); cc.lineTo(4, 14); cc.lineTo(-6, 6); cc.lineTo(-14, 6); cc.closePath(); cc.fill();
+      cc.strokeStyle = '#fff'; cc.lineWidth = 4; cc.beginPath();
       if (ui.muted) { cc.moveTo(9, -8); cc.lineTo(19, 8); cc.moveTo(19, -8); cc.lineTo(9, 8); } else cc.arc(4, 0, 12, -0.8, 0.8);
       cc.stroke();
     });
@@ -1583,31 +1612,49 @@ const MetroRender = (() => {
     c.restore();
   }
 
-  // 到總站：「全港鐵」圖——兩條線畫成示意圖，去過嘅站變彩色（存檔 seen）
+  // 到總站：「全港鐵」圖——兩條線畫成示意圖，去過嘅站變彩色加大（存檔 seen）。
+  // 太子、旺角、油麻地兩條線並排直落；左邊荃灣方向、右邊調景嶺方向，下面分去中環同黃埔。
+  // 底板要實色：後面塊站牌同列車透出嚟就睇唔清邊個站打邊個站
   function netMap(c, m) {
-    const twl = TWL_FULL.map(([k], i) => ({ k, x: 470, y: 108 + i * 17 }));
-    const pos = {};
-    twl.forEach(p => { pos[p.k] = p; });
-    // 觀塘線：由調景嶺（右）向左行，喺太子、旺角、油麻地同荃灣線並排，再轉去何文田、黃埔
-    const ktl = KTL_FULL.map(([k], i) => {
-      if (i <= 11) return { k, x: 930 - i * 36, y: pos.pe.y - 22 };
-      if (pos[k]) return { k, x: pos[k].x + 18, y: pos[k].y };
-      return { k, x: 488 + (i - 14) * 40, y: pos.ymt.y + (i - 14) * 22 };
-    });
-    c.fillStyle = 'rgba(255,255,255,.94)'; rr(c, 380, 88, 600, 284, 28); c.fill();   // 唔好壓到門頂燈帶（≤76）同掉頭掣（≥385）
+    const pe = 9, ymt = 11, col3 = y => 172 + y * 48;
+    const twl = TWL_FULL.map(([k, name], i) => (i < pe ? { k, name, x: 156 + i * 45.5, y: col3(0) }
+      : i <= ymt ? { k, name, x: 578, y: col3(i - pe) } : { k, name, x: 524 - (i - ymt - 1) * 54, y: 316 }));
+    const ktl = KTL_FULL.map(([k, name], i) => (i < 12 ? { k, name, x: 1110 - i * 41, y: col3(0) }
+      : i <= 14 ? { k, name, x: 610, y: col3(i - 12) } : { k, name, x: 664 + (i - 15) * 54, y: 316 }));
+    c.fillStyle = '#fff'; rr(c, 100, 86, 1064, 286, 30); c.fill();   // 唔好壓到門頂燈帶（≤76）、掉頭掣（≥385）、右邊家長掣（手機上由 x≈1181 起）
     c.lineWidth = 5; c.strokeStyle = '#39424e'; c.stroke();
+    // 同月台轉車嘅站：一個膠囊圈住兩條線
+    [0, 1].forEach(i => { rr(c, 558, col3(i) - 20, 72, 40, 20); c.fillStyle = '#eef0f3'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#9aa3ad'; c.stroke(); });
+    const here = m.station().key, mine = m.lineDef().base === 'ktl' ? ktl : twl, hp = mine.find(p => p.k === here);
     [[twl, lineColor('twl')], [ktl, lineColor('ktl')]].forEach(([pts, col]) => {
       c.lineWidth = 9; c.strokeStyle = col; c.lineJoin = 'round'; c.beginPath();
       pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.stroke();
       pts.forEach(p => {
         const on = m.seen[p.k];
-        c.fillStyle = on ? col : '#fff'; c.beginPath(); c.arc(p.x, p.y, on ? 8 : 6, 0, 7); c.fill();
-        c.lineWidth = 3; c.strokeStyle = on ? '#fff' : '#b9c0cc'; c.stroke();
+        c.fillStyle = on ? col : '#fff'; c.beginPath(); c.arc(p.x, p.y, on ? 14 : 8, 0, 7); c.fill();
+        c.lineWidth = 3; c.strokeStyle = on ? '#fff' : '#9aa3ad'; c.stroke();
       });
     });
-    // 而家呢個總站：閃一閃
-    const here = m.station().key, hp = (m.lineDef().base === 'ktl' ? ktl : twl).find(p => p.k === here);
-    if (hp) { c.lineWidth = 5; c.strokeStyle = '#ffb020'; c.beginPath(); c.arc(hp.x, hp.y, 15 + Math.sin(m.time * 6) * 3, 0, 7); c.stroke(); }
+    // 站名淨係寫四個總站、太子、旺角同而家呢個站：全部寫就細到睇唔到
+    const name = (p, x, y, align) => {
+      c.textAlign = align; c.textBaseline = 'middle';
+      c.font = `800 ${p.k === here ? 32 : 26}px ${FONT}`; c.fillStyle = p.k === here ? '#c2410c' : '#222b3a';
+      c.fillText(p.name, x, y);
+    };
+    const last = a => a[a.length - 1];
+    name(twl[0], 128, twl[0].y - 38, 'left'); name(ktl[0], 1138, ktl[0].y - 38, 'right');
+    name(last(twl), last(twl).x - 28, last(twl).y, 'right'); name(last(ktl), last(ktl).x + 28, last(ktl).y, 'left');
+    name(twl[pe], 594, twl[pe].y - 38, 'center'); name(twl[pe + 1], 642, twl[pe + 1].y, 'left');
+    if (hp) {
+      if (![twl[0], ktl[0], last(twl), last(ktl)].includes(hp) && !['pe', 'mk'].includes(here)) name(hp, hp.x, hp.y - 38, 'center');
+      c.lineWidth = 6; c.strokeStyle = '#ffb020'; c.beginPath(); c.arc(hp.x, hp.y, 21 + Math.sin(m.time * 6) * 3, 0, 7); c.stroke();   // 而家呢個站：閃一閃
+    }
+  }
+
+  function holdRing(c, ui, b) {
+    if (!(ui.homeT > 0)) return;
+    c.lineWidth = 7; c.strokeStyle = '#ff7a1a'; c.lineCap = 'round';
+    c.beginPath(); c.arc(b.x, b.y, b.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.min(1, ui.homeT / ui.homeHold) * Math.PI * 2); c.stroke(); c.lineCap = 'butt';
   }
 
   function hud(c, m, ui) {
@@ -1643,11 +1690,8 @@ const MetroRender = (() => {
 
     destCard(c, m);
     // 回选线页要长按：小手乱点不会把一局点没了
-    round(c, HOME, 'rgba(255,255,255,.9)', ui.homeT > 0, cc => { cc.fillStyle = '#3d4654'; ICON.home(cc); });
-    if (ui.homeT > 0) {
-      c.lineWidth = 7; c.strokeStyle = '#ff7a1a'; c.lineCap = 'round';
-      c.beginPath(); c.arc(HOME.x, HOME.y, HOME.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.min(1, ui.homeT / ui.homeHold) * Math.PI * 2); c.stroke(); c.lineCap = 'butt';
-    }
+    round(c, HOME, BTN_DARK, ui.homeT > 0, ICON.home);
+    holdRing(c, ui, HOME);
     muteButton(c, ui, m);
     if (m.phase !== 'finale' && m.phase !== 'gate') round(c, HORN, '#ffb020', ui.hornT > 0, cc => {
       cc.beginPath(); cc.moveTo(-26, -9); cc.lineTo(-8, -9); cc.lineTo(20, -28); cc.lineTo(20, 28); cc.lineTo(-8, 9); cc.lineTo(-26, 9); cc.closePath(); cc.fill();
@@ -1966,6 +2010,10 @@ const MetroRender = (() => {
       c.restore();
     });
     muteButton(c, ui);
+    if (ui.hub) {   // 四格細方塊：同「返選線頁」嘅屋仔分得開
+      round(c, HUB, BTN_DARK, ui.homeT > 0, cc => [[-14, -14], [2, -14], [-14, 2], [2, 2]].forEach(([x, y]) => { rr(cc, x, y, 12, 12, 3); cc.fill(); }));
+      holdRing(c, ui, HUB);
+    }
   }
 
   function draw(c, m, ui) {
@@ -1986,7 +2034,7 @@ const MetroRender = (() => {
   }
 
   return { W, H, load, draw, mainButton, gateSpeakHit, GATE_SPEAK, gateBoxes: m => { const g = m.gate && m.gate(); return g ? gateLayout(g).boxes : []; },
-    HORN, MUTE, HOME, CARDS, LINECARDS, DEST, NETCARD, XFER };
+    HORN, MUTE, HOME, HUB, CARDS, LINECARDS, DEST, NETCARD, XFER };
 })();
 
 </script>
@@ -2052,21 +2100,25 @@ const MetroRender = (() => {
 
   // 地鐵全港鐵（1216 破局 #7）一程寫成一行：由出發嗰條起，睇到下一次出發為止。
   // 要驗證嘅係「一程揸幾多個站、會唔會自己轉車」
-  function netLine(items, i) {
-    let stops = 0, end = '';
-    const xfer = [];
+  function netTrip(items, i) {
+    const s = items[i], t = { ts: s.ts, from: (s.line || '') + (s.at || ''), stops: 0, xfer: [], end: '' };
     for (let j = i + 1; j < items.length; j++) {
       const x = items[j];
       if (x.kind !== 'net') continue;
       if (x.step === 'start') break;
-      if (x.step === 'stop') stops += x.n || 1;
-      if (x.step === 'xfer') xfer.push('喺' + x.at + '轉' + (x.line || ''));
-      if (x.step === 'end') end = x.at;
+      if (x.step === 'stop') t.stops += x.n || 1;
+      if (x.step === 'xfer') t.xfer.push('喺' + x.at + '轉' + (x.line || ''));
+      if (x.step === 'end') t.end = x.at;
     }
-    const s = items[i];
-    return '  地鐵 全港鐵：' + (s.line || '') + (s.at || '') + '出發，停咗 ' + stops + ' 個站' +
-      (xfer.length ? '，' + xfer.join('，') : '，冇轉車') + (end ? '，揸到總站' + end : '，未到總站');
+    return t;
   }
+  const netText = t => t.from + '出發，停咗 ' + t.stops + ' 個站' +
+    (t.xfer.length ? '，' + t.xfer.join('，') : '，冇轉車') + (t.end ? '，揸到總站' + t.end : '，未到總站');
+  const netStops = items => items.reduce((n, x) => n + (x.kind === 'net' && x.step === 'stop' ? x.n || 1 : 0), 0);
+
+  // 觀塘線搭客一條停站記錄嘅結果（複製記錄同每程小表共用）
+  const stopHow = x => (x.near ? (x.passed ? '駛過咗站，下一站先落車' : '第一次就停啱') + '（下一站就係，唔計入認字）' : x.self ? '第一次就停啱'
+    : x.passed ? '駛過咗站，下一站先落車' : '停錯 ' + Math.max(1, (x.taps || 2) - 1) + ' 次先送到');
 
   class Model {
     constructor(options) {
@@ -2124,6 +2176,30 @@ const MetroRender = (() => {
       if (cur.length) all.push({ start: cur[0].ts, end: cur[cur.length - 1].ts, items: cur, current: true });
       return all.reverse().slice(0, n || 7);
     }
+    // 地鐵家長記錄用：全港鐵最近幾程（新嘅喺前）
+    netTrips(n) {
+      const out = [];
+      this.history(SESS_KEEP + 1).forEach(s => {
+        for (let i = s.items.length - 1; i >= 0; i--) {
+          const x = s.items[i];
+          if (x.kind === 'net' && x.step === 'start') { const t = netTrip(s.items, i); out.push({ ts: t.ts, text: netText(t) }); }
+        }
+      });
+      return out.slice(0, n || 5);
+    }
+    // 觀塘線搭客最近幾程：每位乘客個站停成點（first = 嗰程第一位）
+    stopTrips(n) {
+      const out = [];
+      this.history(SESS_KEEP + 1).reverse().forEach(s => {
+        let cur = null;
+        s.items.forEach(x => {
+          if (x.kind !== 'stop' || !x.answer) return;
+          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [] }; out.push(cur); }
+          cur.stops.push(x.answer + ' ' + stopHow(x));
+        });
+      });
+      return out.reverse().slice(0, n || 5);
+    }
     // 複製記錄：纯文字，家长可以贴去 WhatsApp / 记事本；一关一行
     historyText(n) {
       const rows = this.history(n || 7);
@@ -2132,11 +2208,10 @@ const MetroRender = (() => {
         out.push('', md(s.start) + ' ' + hm(s.start) + '–' + hm(s.end) + (s.current ? '（今輪）' : ''));
         s.items.forEach((x, i) => {
           if (x.kind === 'trip') { if (x.step === 'choose') out.push(tripLine(s.items, i)); return; }
-          if (x.kind === 'net') { if (x.step === 'start') out.push(netLine(s.items, i)); return; }
+          if (x.kind === 'net') { if (x.step === 'start') out.push('  地鐵 全港鐵：' + netText(netTrip(s.items, i))); return; }
           let line = '  ' + [x.game, x.level].filter(Boolean).join(' ');
           if (x.answer && x.kind === 'stop') {             // 地鐵觀塘線搭客：自己睇站牌停車，冇閘門
-            line += '：停站「' + x.answer + '」' + (x.near ? (x.passed ? '駛過咗站，下一站先落車' : '第一次就停啱') + '（下一站就係，唔計入認字）' : x.self ? '第一次就停啱'
-              : x.passed ? '駛過咗站，下一站先落車' : '停錯 ' + Math.max(1, (x.taps || 2) - 1) + ' 次先送到');
+            line += '：停站「' + x.answer + '」' + stopHow(x);
           } else if (x.answer) {
             line += '：閘門「' + x.answer + '」' + (x.self ? '自己答啱' : '教過');
             const how = [];
@@ -2144,6 +2219,7 @@ const MetroRender = (() => {
             if (typeof x.stage === 'number' && STAGE_NAME[x.stage]) how.push(STAGE_NAME[x.stage]);
             if (how.length) line += '（' + how.join('，') + '）';
           }
+          if (typeof x.diff === 'number') line += '，難度 ' + x.diff;
           out.push(line);
         });
       });
@@ -2253,6 +2329,7 @@ const MetroRender = (() => {
     .kt-card h1,.kt-card h2{margin:0 0 10px;line-height:1.25}.kt-card p{margin:8px 0 16px;color:#5b6470;line-height:1.55}.kt-done-icon{font-size:54px;line-height:1.2}.kt-remaining{font-size:24px;font-weight:800;color:#164e63}
     .kt-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;border:0;padding:0;margin:14px 0 18px}.kt-options legend{width:100%;margin-bottom:8px;font-weight:700;color:#46505d}.kt-options label{display:block;cursor:pointer}.kt-options input{position:absolute;opacity:0;pointer-events:none}.kt-options span{display:block;padding:9px 13px;border:2px solid #d8dee5;border-radius:12px;background:#fff;font-weight:700}.kt-options input:checked+span{border-color:#087f8c;background:#e3f5f6;color:#075e68}.kt-options input:focus-visible+span{outline:3px solid #f0a51a;outline-offset:2px}
     .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
+    .kt-rest{margin:2px 0 14px;font-size:14px;color:#5b6470}.kt-rest summary{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:700;cursor:pointer}.kt-rest summary::before{content:"＋";margin-right:6px}.kt-rest[open] summary::before{content:"－"}.kt-rest summary::-webkit-details-marker{display:none}.kt-rest p{margin:0 0 8px;line-height:1.6}
     /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上面冇黑邊，胶囊會壓住地鐵線路條中間個站（review-1215b#3）。
        只有地鐵（shell 加 body.kt-bottom）揸車時移去底部正中、選線頁（kt-left）移去左上角——地鐵底部係月台地面；紅綠燈底部有過馬路嘅小熊、停車場有銀仔，照舊喺頂（r17 審查） */
     @media(min-aspect-ratio:16/9){body.kt-bottom .kt-status{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}body.kt-left .kt-status{left:max(8px,env(safe-area-inset-left));transform:none}}
@@ -2319,6 +2396,9 @@ const MetroRender = (() => {
       const s = uniq(self), t = uniq(taught).filter(v => s.indexOf(v) < 0);
       const lines = [];
       if (plays.length) lines.push(['今輪玩咗', plays.map(k => count[k] > 1 ? k + ' ×' + count[k] : k).join('、')]);
+      // 全港鐵冇閘門、冇星：淨係寫「玩咗全港鐵」等於乜都冇講，停咗幾多個站先係家長想知
+      const rail = items.filter(x => x.kind === 'net'), stops = netStops(rail);
+      if (stops) lines.push(['地鐵', '停咗 ' + stops + ' 個站，去到' + rail[rail.length - 1].at]);
       if (s.length) lines.push(['自己認到', s.join('、')]);
       if (t.length) lines.push(['教過', t.join('、')]);
       sumBox.textContent = '';
@@ -2336,6 +2416,7 @@ const MetroRender = (() => {
       status.classList.toggle('kt-low', !model.unlimited && model.remaining <= 60);
       status.setAttribute('aria-label', (model.unlimited ? '目前不限時。' : '剩餘 ' + text + '。') + '家長長按開啟時間控制');
       done.hidden = dialogOpen || !model.blocked;
+      status.style.display = done.hidden ? '' : 'none';   // 休息頁遮住咗佢，仲寫住「家長長按」但撳唔到；入口係右下角嗰個掣
       panel.hidden = !dialogOpen;
       remainingText.textContent = model.unlimited ? '目前不限時' : '今輪仲剩 ' + format(model.remaining);
       addButton.disabled = model.unlimited;
@@ -2432,7 +2513,8 @@ const MetroRender = (() => {
     render();
 
     // 家长记录用：「最近 7 次」表 + 複製記錄（四款家长面板都摆喺最尾）
-    function historyHTML() {
+    // more：撳「複製記錄」仲睇到乜。每款記嘅嘢唔同（地鐵冇難度、記嘅係行程），唔啱嘅自己傳入嚟
+    function historyHTML(more) {
       model.reloadLog();
       const rows = model.history(7);
       const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
@@ -2445,14 +2527,22 @@ const MetroRender = (() => {
           if (k && (!x.kind || x.first)) { if (!count[k]) order.push(k); count[k] = (count[k] || 0) + 1; }
           if (x.answer && !x.near) { if (x.self) self++; else taught++; }
         });
+        const stops = netStops(s.items);
         return '<tr><td>' + md(s.start) + ' ' + hm(s.start) + '–' + hm(s.end) + (s.current ? '（今輪）' : '') + '</td><td>' +
-          esc(order.map(k => count[k] > 1 ? k + ' ×' + count[k] : k).join('、')) + '</td><td>' + self + ' / ' + taught + '</td></tr>';
+          esc(order.map(k => count[k] > 1 ? k + ' ×' + count[k] : k).join('、') + (stops ? '（全港鐵停咗 ' + stops + ' 個站）' : '')) +
+          '</td><td>' + (self + taught ? self + ' / ' + taught : '—') + '</td></tr>';
       }).join('');
       return '<h2 class="kt-hist-h" style="margin-top:18px">最近 7 次</h2>' +
-        '<p>只記喺呢部機，唔會上載。一次＝家長開一輪，或者隔咗兩個鐘再玩。按「複製記錄」可以貼去訊息或者記事簿，每關閘門點咗幾下、去到邊一檔都有。</p>' +
+        '<p>只記喺呢部機，唔會上載。' + (more || '每關點咗幾下、難度去到幾') + '，撳「複製記錄」就有。</p>' +
         (body ? '<table class="kt-hist"><tr><th>時間</th><th>玩咗</th><th>自己答啱 / 教過</th></tr>' + body + '</table>'
           : '<p>未有記錄，玩完一關就會有。</p>') +
         '<button type="button" class="kt-copy" data-role="copy" style="margin-right:10px">複製記錄</button>';
+    }
+    // 閘門、玩嗰陣都未有任何記錄嘅項目唔逐行列 0：收成一行，撳開先睇到係邊啲
+    // （唔寫「未考 N 個」：頂部結論嗰個未考數包埋玩過但未考嘅，兩個數唔同會令人以為計錯）
+    function restHTML(labels) {
+      const esc = s => String(s).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+      return labels.length ? '<details class="kt-rest"><summary>未有記錄 ' + labels.length + ' 個</summary><p>' + labels.map(esc).join('、') + '</p></details>' : '';
     }
     // 複製：先用 clipboard API，唔得（例如 file:// 或者舊 Safari）就用隐藏 textarea + execCommand
     function copyHistory(btn) {
@@ -2477,7 +2567,7 @@ const MetroRender = (() => {
     }
 
     return {
-      model, tick, openParent, closeParent, historyHTML, wireHistory, copyHistory,
+      model, tick, openParent, closeParent, historyHTML, restHTML, wireHistory, copyHistory,
       get blocked() { return model.blocked; },
       note: item => model.note(item),
       get dialogOpen() { return dialogOpen; }
@@ -2942,6 +3032,19 @@ const MetroRender = (() => {
     return STATUS.none;   // 有 seen 但一個答案都冇結算（開咗閘就走）：冇證據就當未考
   }
 
+  // 閘門未考、但玩嗰陣已經啱過：淨係寫「未考」會令家長以為佢乜都未識。判據冇郁，只係講多半句
+  function statusText(state, ok) {
+    return state === STATUS.none && ok > 0 ? '閘門未考（玩嗰陣啱 ' + ok + ' 次）' : state;
+  }
+  // 結論下面嗰行「玩嗰陣認到：大海 ×2、公園 ×1」。rows = [{ label, ok }]，一次都未啱過就回空字串；
+  // verb：唔係認字嗰啲（撳掣、過馬路）寫返佢做咗乜
+  function played(rows, verb) {
+    const list = (rows || []).filter(function (r) { return r.ok > 0; }).sort(function (a, b) { return b.ok - a.ok; });
+    const max = 8;
+    return list.length ? '玩嗰陣' + (verb || '認到') + '：' + list.slice(0, max).map(function (r) { return r.label + ' ×' + r.ok; }).join('、') +
+      (list.length > max ? ' 等 ' + list.length + ' 個' : '') : '';
+  }
+
   // 家長記錄頂部一行結論（review-1215#2）。rows = [{ label, state }]，state 係 status() 嘅字眼，
   // 照面板原本嘅次序傳入（弱項排先嗰款就係弱項先）。「自己識」只認 mastered；未夠穩算「教緊」。
   // 回傳純文字，外殼自己 escape。
@@ -2961,7 +3064,7 @@ const MetroRender = (() => {
       text: '自己識：' + list(self) + ' ／ 教緊：' + list(learning) + ' ／ 未考 ' + none + ' 個' };
   }
 
-  return { create, mastered, clampKb, status, STATUS, summary, STAGES, CAP, newRec };
+  return { create, mastered, clampKb, status, STATUS, statusText, played, summary, STAGES, CAP, newRec };
 });
 
 </script>
@@ -3116,7 +3219,8 @@ if (typeof module !== 'undefined') module.exports = TripLink;
   const HOME_HOLD = 0.8;
   const HOLD_PARENT = 1.5;                                  // 比「長按回選線頁」的 0.8 秒長得多，亂按不會撞
   const RING_LEN = 2 * Math.PI * 43;                        // 跟 build.js 裡 <circle r="43"> 一致
-  const ui = { pressed: false, muted: false, hornT: 0, homeT: 0, homeHold: HOME_HOLD, best: {} };
+  const ui = { pressed: false, muted: false, hornT: 0, homeT: 0, homeHold: HOME_HOLD, best: {},
+    hub: location.protocol !== 'file:' && !TripLink.on };   // 選線頁嘅「返遊戲合集」：雙擊開檔案冇合集可以返，唔出
   const { W, H } = MetroRender;
   let scale = 1, holdId = null, homeId = null, paused = false, last = 0, audioPaused = false;
   let parentDown = 0, parentId = null;                       // 長按起點（performance.now()）；0 = 冇按緊
@@ -3169,6 +3273,7 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     const cx = r.left + 1222 * scale, cy = r.top + 150 * scale;
     openBtn.style.width = d + 'px'; openBtn.style.height = d + 'px';
     openBtn.style.left = (cx - d / 2) + 'px'; openBtn.style.top = (cy - d / 2) + 'px';
+    openBtn.style.visibility = 'visible';
   }
   // 長按用「真實時間」計（performance.now()），不是累加 frame 的 dt：
   // 掉幀時 dt 會被 clamp 到 0.05，用累加會變成要按住兩秒幾才開；掉幀也不會誤開。
@@ -3194,18 +3299,29 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     parentDown = 0; parentId = null; paintRing();
     release(); ui.homeT = 0; homeId = null;    // 開面板前先放手：車唔會一路加速，回來照原速繼續
     const r = MetroModel.report(m);
-    const rows = r.kps.map(k => '<tr><td>' + esc(k.label) + '</td><td>' + k.f + '</td><td>' + k.res +
+    const when = ts => { const d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const tried = r.kps.filter(k => k.f || k.res || k.w), fresh = r.kps.filter(k => !(k.f || k.res || k.w));
+    const rows = tried.map(k => '<tr><td>' + esc(k.label) + '</td><td>' + k.f + '</td><td>' + k.res +
       '</td><td>' + k.w + '</td><td>' + esc(k.state) + '</td></tr>').join('');
     const lineRows = r.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' +
       (l.stars ? '★'.repeat(l.stars) + '☆'.repeat(l.max - l.stars) : '—') + ' ' + l.stars + ' / ' + l.max + '</td></tr>').join('');
-    panel.innerHTML = '<div class="box"><h2>家長面板</h2>' +
-      '<p class="sum">' + esc(KnowledgeGate.summary(r.kps).text) + '</p>' +   // 第一眼結論（review-1215#2）
-      '<p>答錯多嘅知識點排最前，未考過嘅都會列出。狀態：未考＝仲未考過；教過＝答錯過，或者要靠提示先答得出；自己識（未夠穩）＝自己答啱過但未夠三次；自己識＝至少考過三次、連續兩次自己答啱。' +
-      '星星係每條線最高嗰次（最多 4 粒；觀塘線搭客版最多 2 粒，第一次就停啱乘客個站先有）。</p>' +
-      '<div class="tables">' +
-      '<table class="kps"><tr><th>知識點</th><th>自己答啱</th><th>教過</th><th>答錯</th><th>狀態</th></tr>' + rows + '</table>' +
-      '<table class="lines"><tr><th>路線</th><th>星級</th></tr>' + lineRows + '</table>' +
-      '</div>' + clock.historyHTML() + '<button id="parentClose">關閉</button></div>';
+    // 開咗機就係全港鐵，所以佢排最頂；舊八條線（長按屋仔先入到）玩過先逐條列，未玩過就收埋，唔好一打開就成頁 0
+    const trips = clock.model.netTrips(5), rides = clock.model.stopTrips(5);
+    const old = tried.length || r.lines.some(l => l.stars);
+    panel.innerHTML = '<div class="box"><h2>家長記錄</h2>' +
+      '<p class="sum net">全港鐵：去過 ' + r.net.seen + ' / ' + r.net.total + ' 個站</p>' +
+      (trips.length ? '<table class="trips"><tr><th>時間</th><th>最近幾程</th></tr>' + trips.map(t => '<tr><td>' + when(t.ts) + '</td><td>' + esc(t.text) + '</td></tr>').join('') + '</table>'
+        : '<p>未有行程記錄，開車停咗站就會有。</p>') +
+      (rides.length ? '<h2 class="sec">觀塘線搭客</h2><table class="trips"><tr><th>時間</th><th>每位乘客個站</th></tr>' +
+        rides.map(t => '<tr><td>' + when(t.ts) + '</td><td>' + esc(t.stops.join('、')) + '</td></tr>').join('') + '</table>' : '') +
+      '<h2 class="sec">選線頁八條線</h2>' +
+      (old ? '<p class="sum">' + esc(KnowledgeGate.summary(r.kps).text) + '</p>' +   // 第一眼結論（review-1215#2）
+        '<p>教過＝答錯過或者要靠提示；自己識＝考過三次、連續兩次自己答啱。星星係每條線最高嗰次。</p>' +
+        '<div class="tables">' +
+        (rows ? '<div class="kps"><table><tr><th>知識點</th><th>自己答啱</th><th>教過</th><th>答錯</th><th>狀態</th></tr>' + rows + '</table>' + clock.restHTML(fresh.map(k => k.label)) + '</div>' : '') +
+        '<table class="lines"><tr><th>路線</th><th>星級</th></tr>' + lineRows + '</table>' +
+        '</div>' : '<p>未玩過。喺遊戲入面長按左上角屋仔就入到選線頁。</p>') +
+      clock.historyHTML('每程停咗幾多個站、喺邊度轉車，閘門點咗幾下') + '<button id="parentClose">關閉</button></div>';
     clock.wireHistory(panel);
     panel.hidden = false;
     const close = document.getElementById('parentClose');
@@ -3249,7 +3365,7 @@ if (typeof module !== 'undefined') module.exports = TripLink;
   function toggleMute() { ui.muted = !ui.muted; MetroAudio.setMuted(ui.muted); }
   // 一程車（?trip=1）：finale 撳掣 = 搭完地鐵，返地圖（唔返選線頁）
   function press() { if (TripLink.on && m.phase === 'finale') return TripLink.back(2); ui.pressed = true; m.press(); }
-  const goHome = () => (TripLink.on ? TripLink.back(0) : m.toSelect());   // 一程車中途離開：返地圖，唔當搭完
+  const goHome = () => (m.phase === 'select' ? void (location.href = '../') : TripLink.on ? TripLink.back(0) : m.toSelect());   // 一程車中途離開：返地圖，唔當搭完
   function release() { ui.pressed = false; holdId = null; m.release(); }
 
   cv.addEventListener('pointerdown', e => {
@@ -3259,6 +3375,7 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     const p = point(e);
     if (hit(p, MetroRender.MUTE)) return toggleMute();
     if (m.phase === 'select') {
+      if (ui.hub && hit(p, MetroRender.HUB)) { homeId = e.pointerId; ui.homeT = 0.001; return; }
       const N = MetroRender.NETCARD;
       if (Math.abs(p.x - N.x) <= N.w / 2 && Math.abs(p.y - N.y) <= N.h / 2) return void m.startNet();
       const i = MetroRender.LINECARDS.findIndex(k => Math.abs(p.x - k.x) <= k.w / 2 && Math.abs(p.y - k.y) <= k.h / 2);
@@ -3317,6 +3434,8 @@ if (typeof module !== 'undefined') module.exports = TripLink;
   window.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Enter') release(); });
   window.addEventListener('blur', release);
   window.addEventListener('resize', fit);
+  // 切走 app / 鎖屏之後 rAF 即刻停，frame() 冇機會停聲；audio.js 聲明咗「播放」，iOS 又唔會代為打斷。喺度停，返嚟由 frame() 恢復
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { MetroAudio.pause(true); audioPaused = true; } });
 
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
@@ -3375,6 +3494,9 @@ if (typeof module !== 'undefined') module.exports = TripLink;
   requestAnimationFrame(frame);
 })();
 
+</script>
+<script>
+requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('boot').remove()));
 </script>
 </body>
 </html>

@@ -1,15 +1,24 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-HK">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>坦克對決 · Tank Duel</title>
+<meta name="description" content="兩個人同一部機或者對電腦，打爛掩體、食道具，先贏三個回合。">
+<link rel="canonical" href="https://games.latentyonder.com/tank-duel/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="坦克對決">
+<meta property="og:description" content="兩個人同一部機或者對電腦，打爛掩體、食道具，先贏三個回合。">
+<meta property="og:image" content="https://games.latentyonder.com/thumbs/tank-duel.jpg">
+<meta property="og:url" content="https://games.latentyonder.com/tank-duel/">
 <style>
   html,body{margin:0;height:100%;background:#07090f;overflow:hidden;touch-action:none;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}
-  canvas{display:block;border-radius:14px;touch-action:none;
+  /* 同 fit() 一樣嘅大細（960×600、四邊共留 22px）：腳本未行就係最終尺寸，唔會跳一下 */
+  canvas{width:min(100vw - 22px,(100vh - 22px)*1.6);width:min(100vw - 22px,(100dvh - 22px)*1.6);aspect-ratio:8/5;
+    display:block;border-radius:14px;touch-action:none;
     box-shadow:0 0 0 1px #1b2436, 0 24px 70px -20px rgba(0,0,0,.9), 0 0 120px -40px rgba(90,160,255,.35);}
 </style>
 </head>
@@ -128,6 +137,7 @@ function setVolume(v) {
 function applyMute() {
   if (master) master.gain.value = muted ? 0 : prefs.volume;
 }
+function toggleMute() { muted = !muted; prefs.muted = muted; store('tankDuel.prefs', prefs); applyMute(); }
 function tone(type, f1, f2, dur, vol, delay) {
   if (muted) return;
   const a = AC(); if (!a) return;
@@ -186,10 +196,10 @@ addEventListener('keydown', (e) => {
   onGlobalKey(e.code);
 }, { passive: false });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); releaseTouchAll(); });
+addEventListener('blur', () => { keys.clear(); releaseTouchAll(); hubAt = -1; });
 
 function onGlobalKey(code) {
-  if (code === 'KeyM') { muted = !muted; prefs.muted = muted; store('tankDuel.prefs', prefs); applyMute(); toast(muted ? '已靜音' : '聲音已開啓'); return; }
+  if (code === 'KeyM') { toggleMute(); toast(muted ? '已靜音' : '聲音已開啓'); return; }
   if (code === 'KeyT') { touchEnabled = !touchEnabled; prefs.touch = touchEnabled; store('tankDuel.prefs', prefs); toast(touchEnabled ? '觸屏搖桿：開' : '觸屏搖桿：關'); return; }
 
   if (state === 'menu') {
@@ -215,7 +225,7 @@ function onGlobalKey(code) {
   }
   if (replayActive) {
     if (code === 'Space') { replayPaused = !replayPaused; SFX.wall(); }
-    else if (code === 'Escape') { replayActive = false; replayPaused = false; state = 'matchOver'; }
+    else if (code === 'Escape') leaveReplay();
     return;
   }
   if (state === 'replayEnd') {
@@ -224,8 +234,11 @@ function onGlobalKey(code) {
   }
   if (code === 'KeyP' || code === 'Escape') {
     if (state === 'paused') { state = pausedFrom; }
-    else if (state === 'playing' || state === 'countdown' || state === 'roundOver') { pausedFrom = state; pauseSel = 0; state = 'paused'; }
+    else pauseGame();
   }
+}
+function pauseGame() {
+  if (state === 'playing' || state === 'countdown' || state === 'roundOver') { pausedFrom = state; pauseSel = 0; state = 'paused'; }
 }
 
 /* ---- 触屏虚拟摇杆 ---- */
@@ -237,6 +250,26 @@ const TPAD = {
   p1: { stick: { x: 112, y: H - 96, r: 62 }, fire: { x: 250, y: H - 62, r: 36 }, sprint: { x: 250, y: H - 148, r: 26 } },
   p2: { stick: { x: W - 112, y: H - 96, r: 62 }, fire: { x: W - 250, y: H - 62, r: 36 }, sprint: { x: W - 250, y: H - 148, r: 26 } }
 };
+/* ---- 触屏按钮：平板冇键盘，暂停 / 结算 / 退出回放都要有得撳 ---- */
+const PAUSE_BTN = { x: W / 2, y: 74, r: 24 };
+const SUMMARY_BTNS = [
+  { id: 'again', label: '再來一局', x: W / 2 - 286, y: 438, w: 180, h: 56 },
+  { id: 'replay', label: '看回放', x: W / 2 - 90, y: 438, w: 180, h: 56 },
+  { id: 'menu', label: '回主菜單', x: W / 2 + 106, y: 438, w: 180, h: 56 }
+];
+const REPLAY_BACK = { x: W / 2 - 80, y: H - 60, w: 160, h: 50 };
+const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+function summaryActivate(id) {
+  if (id === 'again') startMatch(mode);
+  else if (id === 'replay') startReplay();
+  else { SFX.pick(); state = 'menu'; }
+}
+function leaveReplay() { replayActive = false; replayPaused = false; state = 'matchOver'; }
+// 主菜单左上角「返遊戲合集」：同另外五款一样长按 0.8 秒；双击开档案 / 手机手柄模式冇合集可以返，唔出
+const HUB = { x: 48, y: 48, r: 24 }, HUB_HOLD = 0.8;
+let hubAt = -1;
+const hubOn = () => !LAN && typeof location !== 'undefined' && location.protocol !== 'file:';
+
 function toLogical(ev) {
   const r = cv.getBoundingClientRect();
   return { x: (ev.clientX - r.left) / r.width * W, y: (ev.clientY - r.top) / r.height * H };
@@ -251,20 +284,28 @@ cv.addEventListener('pointerdown', (ev) => {
     touchEnabled = true; prefs.touch = true; store('tankDuel.prefs', prefs);
     toast('觸屏搖桿已開啓');
   }
-  if (!touchEnabled) return;
   const p = toLogical(ev);
+  if (state === 'menu' && !qrOverlay && hubOn() && inCircle(p, HUB)) { hubAt = gameTime; return; }
+  if (!touchEnabled) return;
   if (state === 'menu') { menuTap(p); return; }
-  if (state === 'matchOver' || state === 'replayEnd') {
-    if (p.y > H * 0.5) { startMatch(mode); }
+  if (state === 'matchOver') {
+    const b = SUMMARY_BTNS.find((r) => inRect(p, r));
+    if (b) summaryActivate(b.id);
+    return;
+  }
+  if (state === 'replayEnd') { state = 'matchOver'; return; }
+  if (replayActive) {
+    if (inRect(p, REPLAY_BACK)) { SFX.pick(); leaveReplay(); }
     return;
   }
   if (state === 'paused') {
     for (const r of pauseRows()) {
-      if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) { pauseSel = r.i; pauseActivate(); return; }
+      if (inRect(p, r)) { pauseSel = r.i; pauseActivate(); return; }
     }
     return;
   }
   if (state === 'playing' || state === 'countdown') {
+    if (inCircle(p, PAUSE_BTN)) { SFX.pick(); releaseTouchAll(); pauseGame(); ev.preventDefault(); return; }
     for (const key of ['p1', 'p2']) {
       const pad = TPAD[key], t = TOUCH[key];
       if (t.stick < 0 && inCircle(p, pad.stick)) { t.stick = ev.pointerId; updateStick(key, p); ev.preventDefault(); return; }
@@ -279,6 +320,7 @@ cv.addEventListener('pointermove', (ev) => {
   for (const key of ['p1', 'p2']) if (TOUCH[key].stick === ev.pointerId) updateStick(key, p);
 }, { passive: false });
 function endPointer(ev) {
+  hubAt = -1;
   for (const key of ['p1', 'p2']) {
     const t = TOUCH[key];
     if (t.stick === ev.pointerId) { t.stick = -1; t.mx = 0; t.my = 0; }
@@ -378,13 +420,14 @@ function readControls() {
 const PAUSE_ITEMS = [
   { id: 'resume', label: '繼續遊戲' },
   { id: 'volume', label: '音量' },
+  { id: 'mute', label: '靜音' },
   { id: 'restart', label: '重新開始本局' },
   { id: 'menu', label: '回主菜單' }
 ];
 function pauseRows() {
   const w = 392, h = 50, gap = 8, n = PAUSE_ITEMS.length;
   const x = W / 2 - w / 2;
-  const y0 = H / 2 - (n * h + (n - 1) * gap) / 2 + 46;
+  const y0 = H / 2 - (n * h + (n - 1) * gap) / 2 + 36;
   const out = [];
   for (let i = 0; i < n; i++) out.push({ it: PAUSE_ITEMS[i], i, x, y: y0 + i * (h + gap), w, h });
   return out;
@@ -394,6 +437,7 @@ function pauseActivate() {
   SFX.pick();
   if (id === 'resume') state = pausedFrom;
   else if (id === 'volume') setVolume(prefs.volume >= 0.99 ? 0 : Math.round((prefs.volume + 0.2) * 10) / 10);
+  else if (id === 'mute') toggleMute();
   else if (id === 'restart') startMatch(mode);
   else if (id === 'menu') { qrOverlay = false; state = 'menu'; }
 }
@@ -1008,7 +1052,7 @@ function nextRoundOrEnd() {
       career.wins[wIdx]++;
       store('tankDuel.career', career);
     }
-    state = 'matchOver';
+    leaveReplay();   // 回放播到分出勝負都係行呢度：唔收埋回放狀態，「回放中」同「返回結算」會留喺結算頁
     SFX.over();
   } else {
     roundNo++;
@@ -1509,8 +1553,10 @@ function recordFrame(ctls) {
   }
 }
 function startReplay() {
-  if (!record || record.length < 240) { toast('本局回放數據不足'); return; }
-  replayData = record.slice();
+  // 睇完（或者中途退出）一次，record 已经清咗，但 replayData 仲喺度：「看回放」可以再撳
+  const data = record && record.length ? record : replayData;
+  if (!data || data.length < 240) { toast('本局回放數據不足'); return; }
+  replayData = data.slice();
   const seed = matchSeed;
   roundWins = [0, 0]; roundNo = 1; roundWinner = -1;
   mstats = [freshStats(), freshStats()];
@@ -1522,7 +1568,7 @@ function startReplay() {
   keys.clear(); releaseTouchAll();
   startRound();
   replayActive = true;
-  toast('回放中 · Esc 退出', 2.4);
+  if (!touchEnabled) toast('回放中 · Esc 退出', 2.4);
 }
 function replayControls() {
   const out = [blankCtl(), blankCtl()];
@@ -1537,7 +1583,6 @@ function replayControls() {
 function endReplay() {
   replayActive = false;
   replayPaused = false;
-  replayData = null;
   record = [];
   state = 'replayEnd';
 }
@@ -1550,7 +1595,10 @@ lanInit();
 function step(dt) {
   gameTime += dt;
   if (state === 'paused') return;
-  if (state === 'menu') { updateParticles(dt); return; }
+  if (state === 'menu') {
+    if (hubAt >= 0 && gameTime - hubAt >= HUB_HOLD) { hubAt = -1; location.href = '../'; }
+    updateParticles(dt); return;
+  }
   if (state === 'matchOver' || state === 'replayEnd') { updateParticles(dt); return; }
 
   shake = Math.max(0, shake - 70 * dt);
@@ -2067,6 +2115,17 @@ function drawMenu() {
     ctx.font = '12px ui-monospace,Menlo,monospace';
     ctx.fillText('戰績：' + career.matches + ' 場 · 藍 ' + career.wins[0] + ' 勝 · 紅 ' + career.wins[1] + ' 勝', W / 2, 566 + yOff);
   }
+  if (hubOn()) {
+    ctx.beginPath(); ctx.arc(HUB.x, HUB.y, HUB.r, 0, TAU);
+    ctx.fillStyle = 'rgba(40,56,84,0.9)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(200,220,250,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#e8f1ff';
+    for (const [dx, dy] of [[-9, -9], [2, -9], [-9, 2], [2, 2]]) { roundRect(ctx, HUB.x + dx, HUB.y + dy, 7, 7, 2); ctx.fill(); }
+    if (hubAt >= 0) {
+      ctx.beginPath(); ctx.arc(HUB.x, HUB.y, HUB.r + 6, -Math.PI / 2, -Math.PI / 2 + TAU * clamp((gameTime - hubAt) / HUB_HOLD, 0, 1));
+      ctx.strokeStyle = '#ff7a1a'; ctx.lineWidth = 5; ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
@@ -2097,17 +2156,17 @@ function drawPauseMenu() {
   ctx.fillStyle = 'rgba(4,7,12,0.9)';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = 'rgba(12,18,30,0.94)';
-  roundRect(ctx, W / 2 - 244, 96, 488, H - 192, 18); ctx.fill();
+  roundRect(ctx, W / 2 - 244, 84, 488, H - 160, 18); ctx.fill();
   ctx.strokeStyle = 'rgba(120,170,240,0.2)'; ctx.lineWidth = 1; ctx.stroke();
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#e8f1ff';
   ctx.font = 'bold 40px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('已暫停', W / 2, 148);
+  ctx.fillText('已暫停', W / 2, 132);
   ctx.fillStyle = 'rgba(160,185,215,0.82)';
   ctx.font = '14px -apple-system,"PingFang SC",system-ui,sans-serif';
   ctx.fillText('第 ' + roundNo + ' 回合 · ' + PLAYER[0].name + ' ' + roundWins[0] + ' : ' + roundWins[1] + ' ' + PLAYER[1].name
-    + ' · ' + classify(modKey).name, W / 2, 182);
+    + ' · ' + classify(modKey).name, W / 2, 168);
 
   for (const r of pauseRows()) {
     const sel = r.i === pauseSel;
@@ -2137,12 +2196,18 @@ function drawPauseMenu() {
       ctx.font = 'bold 13px ui-monospace,Menlo,monospace';
       ctx.fillText(muted ? '靜音' : Math.round(prefs.volume * 100) + '%', bx - 12, r.y + r.h / 2);
     }
+    if (r.it.id === 'mute') {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = muted ? '#ffbe5a' : 'rgba(160,185,215,0.85)';
+      ctx.font = 'bold 14px -apple-system,"PingFang SC",system-ui,sans-serif';
+      ctx.fillText(muted ? '開' : '關', r.x + r.w - 26, r.y + r.h / 2);
+    }
     ctx.textAlign = 'center';
   }
 
   ctx.fillStyle = 'rgba(150,170,200,' + (0.42 + 0.3 * Math.sin(gameTime * 2.5)).toFixed(2) + ')';
   ctx.font = '13px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('↑↓ 選擇 · ←→ 調音量 · 回車確認 · P / Esc 繼續', W / 2, H - 118);
+  ctx.fillText(touchEnabled ? '「音量」每點一下大兩成' : '↑↓ 選擇 · ←→ 調音量 · 回車確認 · P / Esc 繼續', W / 2, H - 98);
   ctx.restore();
 }
 
@@ -2199,7 +2264,14 @@ function drawQROverlay() {
 function drawTouchUI() {
   if (!touchEnabled) return;
   if (!(state === 'playing' || state === 'countdown' || state === 'paused')) return;
+  if (replayActive) return;                    // 回放时摇杆唔受控，唔画出嚟
   ctx.save();
+  ctx.beginPath(); ctx.arc(PAUSE_BTN.x, PAUSE_BTN.y, PAUSE_BTN.r, 0, TAU);
+  ctx.fillStyle = 'rgba(10,16,26,0.62)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(200,220,250,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(232,241,255,0.92)';
+  roundRect(ctx, PAUSE_BTN.x - 9, PAUSE_BTN.y - 10, 6, 20, 2); ctx.fill();
+  roundRect(ctx, PAUSE_BTN.x + 3, PAUSE_BTN.y - 10, 6, 20, 2); ctx.fill();
   for (const key of ['p1', 'p2']) {
     const pad = TPAD[key], t = TOUCH[key];
     const col = key === 'p1' ? PLAYER[0].color : PLAYER[1].color;
@@ -2232,6 +2304,16 @@ function drawTouchUI() {
     ctx.fillText('衝', pad.sprint.x, pad.sprint.y);
   }
   ctx.restore();
+}
+
+function drawBtn(r, label, primary) {
+  ctx.fillStyle = primary ? '#2f6fd6' : 'rgba(44,60,90,0.96)';
+  roundRect(ctx, r.x, r.y, r.w, r.h, 14); ctx.fill();
+  ctx.strokeStyle = 'rgba(170,200,245,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px -apple-system,"PingFang SC",system-ui,sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
 }
 
 function drawSummary(s) {
@@ -2276,9 +2358,12 @@ function drawSummary(s) {
     ctx.font = '12px ui-monospace,Menlo,monospace';
     ctx.fillText('生涯：' + career.matches + ' 場 · 藍 ' + career.wins[0] + ' 勝 · 紅 ' + career.wins[1] + ' 勝', W / 2, 392);
   }
-  ctx.fillStyle = 'rgba(230,240,255,' + (0.5 + 0.5 * Math.sin(gameTime * 3)) + ')';
-  ctx.font = 'bold 16px -apple-system,"PingFang SC",system-ui,sans-serif';
-  ctx.fillText('R / 回車 再來一局　·　V 看回放　·　Esc 回主菜單', W / 2, 492);
+  if (touchEnabled) SUMMARY_BTNS.forEach((b, i) => drawBtn(b, b.label, i === 0));
+  else {
+    ctx.fillStyle = 'rgba(230,240,255,' + (0.5 + 0.5 * Math.sin(gameTime * 3)) + ')';
+    ctx.font = 'bold 16px -apple-system,"PingFang SC",system-ui,sans-serif';
+    ctx.fillText('R / 回車 再來一局　·　V 看回放　·　Esc 回主菜單', W / 2, 492);
+  }
   ctx.restore();
 }
 
@@ -2345,15 +2430,16 @@ function render() {
     ctx.fillStyle = 'rgba(228,240,255,0.94)';
     ctx.font = 'bold 12px -apple-system,"PingFang SC",system-ui,sans-serif';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(replayPaused ? '回放暫停 · 空格繼續 · Esc 退出' : '回放中 · 空格暫停 · Esc 退出', 52, H - 37);
+    ctx.fillText(touchEnabled ? '回放中' : replayPaused ? '回放暫停 · 空格繼續 · Esc 退出' : '回放中 · 空格暫停 · Esc 退出', 52, H - 37);
     const prog = replayData ? clamp(replayIdx / replayData.length, 0, 1) : 0;
     ctx.fillStyle = 'rgba(255,255,255,0.14)';
     roundRect(ctx, 30, H - 24, 298, 4, 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,120,120,0.9)';
     roundRect(ctx, 30, H - 24, 298 * prog, 4, 2); ctx.fill();
+    if (touchEnabled) drawBtn(REPLAY_BACK, '返回結算');
     ctx.restore();
   }
-  if (state === 'replayEnd') drawOverlay('回放結束', '按任意鍵返回結算', '#8fb6ff');
+  if (state === 'replayEnd') drawOverlay('回放結束', touchEnabled ? '點一下返回結算' : '按任意鍵返回結算', '#8fb6ff');
   drawToast();
 }
 
@@ -2379,6 +2465,9 @@ window.__tankDuel = {
   get replayPaused() { return replayPaused; },
   get replayProgress() { return replayData ? replayIdx / replayData.length : 0; },
   get volume() { return prefs.volume; },
+  get muted() { return muted; },
+  touchBtns: { pause: PAUSE_BTN, summary: SUMMARY_BTNS, replayBack: REPLAY_BACK, hub: HUB, pauseRows },
+  hubOn,
   get padState() { return { pads: lan.pads.slice(), stale: lan.stale.slice(), lastAt: lan.lastAt.slice(), timeout: lan.timeout }; },
   mapProbe(seed, modK) {
     genMap(seed, modK || 'normal');

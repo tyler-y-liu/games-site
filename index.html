@@ -4,27 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>小遊戲合集</title>
-<meta name="description" content="自己整嘅網頁小遊戲：幼兒學習遊戲同雙人對戰，免安裝、免登入，打開就玩。">
+<meta name="description" content="畀 3–5 歲小朋友嘅廣東話認字數數遊戲：揸地鐵、做車長，答錯會教，家長睇得到學咗乜。免安裝、免登入，打開就玩。">
+<link rel="canonical" href="https://games.latentyonder.com/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="小遊戲合集">
+<meta property="og:description" content="畀 3–5 歲小朋友嘅廣東話認字數數遊戲：揸地鐵、做車長，答錯會教，家長睇得到學咗乜。免安裝、免登入，打開就玩。">
+<meta property="og:image" content="https://games.latentyonder.com/thumbs/metro-driver.jpg">
+<meta property="og:url" content="https://games.latentyonder.com/">
 <style>
   :root {
     --bg: #f6f3ec; --card: #fff; --ink: #1f2430; --muted: #5b6470; --line: #e6e1d6;
-    --accent: #e8590c; --chip: #fff1e6; --chip-ink: #b8440a;
+    --chip: #eef0f3; --chip-ink: #4a5360;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #15171c; --card: #1e2128; --ink: #eceef2; --muted: #9aa1ad; --line: #2c3039; --chip: #3a2618; --chip-ink: #ff9a5c; }
+    :root { --bg: #15171c; --card: #1e2128; --ink: #eceef2; --muted: #9aa1ad; --line: #2c3039; --chip: #2c3039; --chip-ink: #c3c9d3; }
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font: 16px/1.6 -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
   }
-  main { max-width: 1040px; margin: 0 auto; padding: 48px 16px 64px; }
-  h1 { font-size: 32px; margin: 0 0 6px; letter-spacing: .02em; }
-  .lead { color: var(--muted); margin: 0 0 40px; }
-  h2 { font-size: 18px; margin: 40px 0 4px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 18px 16px 56px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0; letter-spacing: .02em; }
+  .lead { color: var(--muted); font-size: 15px; margin: 0 0 12px; }
+  h2 { font-size: 17px; line-height: 1.4; margin: 32px 0 8px; }
+  .lead + h2 { margin-top: 0; }
   .sub { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
   .sub b { color: var(--ink); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
   a.card {
     display: block; text-decoration: none; color: inherit; background: var(--card);
     border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
@@ -32,9 +39,9 @@
   }
   a.card:hover, a.card:focus-visible { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.08); outline: none; }
   a.card img { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; background: var(--line); }
-  .body { padding: 14px 16px 16px; }
-  .name { font-weight: 700; font-size: 17px; margin: 0 0 4px; }
-  .desc { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+  .body { padding: 10px 14px 12px; }
+  .name { font-weight: 700; font-size: 17px; line-height: 1.4; margin: 0 0 2px; }
+  .desc { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--chip); color: var(--chip-ink); }
   footer { margin-top: 56px; color: var(--muted); font-size: 13px; }
@@ -46,21 +53,20 @@
   <p class="lead">畀 3–5 歲小朋友嘅廣東話認字數數遊戲：揸地鐵、做車長，答錯會教，家長睇得到學咗乜。免安裝、免登入，打開就玩。</p>
 
   <h2>幼兒 · 玩中學</h2>
-  <p class="sub"><b>點玩</b>：建議 iPad 打橫玩，有廣東話語音；關卡全部開晒，想玩邊關都得。<br><b>答錯點算</b>：每關出口有一道「知識閘」，答錯會教，唔扣分，最多四下定過關。<br><b>家長點睇</b>：長按右上角人仔睇學習記錄；長按頂部時鐘揀每輪玩幾耐（預設 15 分鐘）。</p>
   <div class="grid">
     <a class="card" href="metro-driver/">
-      <img src="thumbs/metro-driver.jpg?v=1" alt="地鐵小司機遊戲畫面" loading="lazy">
+      <img src="thumbs/metro-driver.jpg?v=2" alt="地鐵小司機遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">地鐵小司機</p>
-        <p class="desc">揸地鐵：按住開車、放手停車，開門接小動物，沿途搵字、數數、記嘢、等紅燈。</p>
-        <div class="chips"><span class="chip">3–5 歲</span><span class="chip">專注</span><span class="chip">認字數數</span></div>
+        <p class="desc">一開就企喺月台：荃灣線、觀塘線全線真站，自己揸到總站，喺太子、旺角轉車。</p>
+        <div class="chips"><span class="chip">3–5 歲</span><span class="chip">認站名</span><span class="chip">專注</span></div>
       </div>
     </a>
     <a class="card" href="signal-master/">
       <img src="thumbs/signal-master.jpg?v=3" alt="紅綠燈小英雄遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">紅綠燈小英雄</p>
-        <p class="desc">同一個香港路口，三個角色：揸車睇燈、讓救護車、聽交警；拖住小熊等綠公仔、望右望左；做交警決定車行定人行。難度自動調，過關收集車仔。</p>
+        <p class="desc">同一個香港路口做三個角色：揸車睇燈、拖小熊過馬路、做交警指揮。</p>
         <div class="chips"><span class="chip">3–5 歲</span><span class="chip">忍耐</span><span class="chip">交通安全</span></div>
       </div>
     </a>
@@ -68,7 +74,7 @@
       <img src="thumbs/double-decker.jpg?v=1" alt="雙層巴士小車長遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">雙層巴士小車長</p>
-        <p class="desc">做巴士車長：睇搭客張卡上嘅字接佢上車、揀上層定下層、到站前撳鐘。由有圖有字慢慢變到淨係睇字，字同讀音來自「星星認字」。</p>
+        <p class="desc">睇搭客張卡上嘅字接佢上車、揀上層定下層、到站前撳鐘，慢慢變到淨係睇字。</p>
         <div class="chips"><span class="chip">3–5 歲</span><span class="chip">認字</span><span class="chip">上下方位</span></div>
       </div>
     </a>
@@ -76,7 +82,7 @@
       <img src="thumbs/parking-lot.jpg?v=2" alt="停車場小管理員遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">停車場小管理員</p>
-        <p class="desc">睇泊車飛，拖車去啱嘅車位：由對號碼、數圓點，到認字母 + 號碼；最後出閘一個一個放銀仔，數啱先撳開閘。</p>
+        <p class="desc">睇泊車飛對號碼、數圓點、認字母，拖車去啱嘅車位；最後數銀仔開閘。</p>
         <div class="chips"><span class="chip">3–5 歲</span><span class="chip">數數</span><span class="chip">認字母</span></div>
       </div>
     </a>
@@ -84,7 +90,7 @@
       <img src="thumbs/captain-says.jpg?v=1" alt="車長話遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">車長話</p>
-        <p class="desc">地鐵版「Simon says」：小熊車長講「車長話：開門！」先好撳；淨係講「開門！」就要忍住唔郁。由有帽仔提示，到淨係靠耳仔聽，到小熊自己撳嚟呃你。</p>
+        <p class="desc">小熊講「車長話：開門！」先好撳；淨係講「開門！」就要忍住唔郁。</p>
         <div class="chips"><span class="chip">3–5 歲</span><span class="chip">忍耐</span><span class="chip">聽指令</span></div>
       </div>
     </a>
@@ -97,11 +103,14 @@
       <img src="thumbs/tank-duel.jpg?v=2" alt="坦克對決遊戲畫面" loading="lazy">
       <div class="body">
         <p class="name">坦克對決</p>
-        <p class="desc">雙人同屏或者對電腦，可以打爛掩體、食道具，回合制。</p>
-        <div class="chips"><span class="chip">雙人</span><span class="chip">人機</span><span class="chip">鍵盤 / 手掣</span></div>
+        <p class="desc">兩個人同一部機或者對電腦，打爛掩體、食道具，先贏三個回合。</p>
+        <div class="chips"><span class="chip">雙人</span><span class="chip">人機</span><span class="chip">觸屏 / 鍵盤 / 手掣</span></div>
       </div>
     </a>
   </div>
+
+  <h2>畀家長</h2>
+  <p class="sub"><b>點玩</b>：建議 iPad 打橫玩，有廣東話語音；關卡全部開晒，想玩邊關都得。想換遊戲，喺揀關頁長按左上角四格掣就返到嚟呢度。<br><b>答錯點算</b>：紅綠燈、巴士、停車場同車長話，每關出口有一道「知識閘」，答錯會教，唔扣分，最多四下定過關。地鐵一打開嗰張全港鐵冇題目，淨係揸車。<br><b>家長點睇</b>：長按右上角人仔睇學習記錄；長按畫面上嘅時鐘揀每輪玩幾耐（預設 15 分鐘）。</p>
 
   <footer>同港鐵公司無關。遊戲進度只存喺你部機嘅瀏覽器入面。</footer>
 </main>
