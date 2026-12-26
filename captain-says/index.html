@@ -1284,6 +1284,10 @@ const SimonRender = (() => {
     @media(min-aspect-ratio:16/9){body.kt-bottom .kt-status{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}body.kt-left .kt-status{left:max(8px,env(safe-area-inset-left));translate:none}
       body.kt-side .kt-status{top:50%;left:max(8px,env(safe-area-inset-left));translate:0 -50%}}
     @media(max-height:420px){.kt-card{padding:16px}.kt-done-icon{font-size:36px}.kt-done-img{width:92px;height:92px}.kt-sum{font-size:13px;padding:6px 10px}.kt-card h1,.kt-card h2{font-size:22px}.kt-card p{margin:5px 0 10px}.kt-options{margin:8px 0 12px}.kt-options span{padding:6px 10px}.kt-status{font-size:14px;padding:5px 11px}}
+    /* 手機打橫：設定面板闊啲、密啲，一打開就成版見得到；再矮都好，三個掣黏住底，唔會切走一半 */
+    @media(max-height:470px){.kt-panel{padding:8px}.kt-panel .kt-card{width:min(660px,100%);max-height:100%;padding:10px 16px}.kt-panel .kt-card h2{margin-bottom:2px;font-size:19px}.kt-panel .kt-card p{margin:0 0 4px;font-size:14px;line-height:1.4}
+      .kt-panel .kt-remaining{font-size:20px}.kt-panel .kt-options{margin:4px 0 0}.kt-panel .kt-options legend{margin-bottom:4px}.kt-panel .kt-options span{padding:6px 10px}.kt-panel .kt-actions{position:sticky;bottom:-10px;padding:8px 0;background:#fffdf7}}
+    @media(max-height:260px){.kt-panel .kt-card p{display:none}}
     @media(prefers-reduced-motion:reduce){.kt-status.kt-low{animation:none}}
   `;
 
@@ -1308,7 +1312,7 @@ const SimonRender = (() => {
           <div class="kt-sum" data-role="sum" hidden></div></div>
         <button class="kt-parent-open" data-role="open" type="button" aria-label="家長設定：長按 3 秒開啟"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="kt-ring-bg" cx="20" cy="20" r="15"></circle><circle class="kt-ring" cx="20" cy="20" r="15" stroke-dasharray="94.25" stroke-dashoffset="94.25"></circle></svg>家長（長按 3 秒）</button>
       </div>
-      <div class="kt-layer" data-role="panel" role="dialog" aria-modal="true" aria-labelledby="ktPanelTitle" hidden>
+      <div class="kt-layer kt-panel" data-role="panel" role="dialog" aria-modal="true" aria-labelledby="ktPanelTitle" hidden>
         <div class="kt-card"><h2 id="ktPanelTitle">家長時間控制</h2>
           <p>各款幼兒遊戲<b>共用呢輪時間</b>。<br>切到背景、旋轉提示或家長面板開著時，時鐘會暫停。</p>
           <div class="kt-remaining" data-role="remaining"></div>
@@ -1394,9 +1398,16 @@ const SimonRender = (() => {
     }
     radios.forEach(r => r.addEventListener('change', () => { if (syncStart()) startButton.focus(); }));
 
+    // 長按夠鐘嗰陣手指仲喺度，面板就喺佢下面彈出嚟：鬆手嗰下 click 會撳中「開始新一輪」或者「關閉」，要重新按落先算
+    let pressed = false;
+    panel.addEventListener('pointerdown', () => { pressed = true; }, true);
+    panel.addEventListener('click', e => {
+      if (!pressed && e.detail) { e.preventDefault(); e.stopPropagation(); }   // detail 0 = 鍵盤
+    }, true);
     function openParent() {
       model.tick(false);
       dialogOpen = true;
+      pressed = false;
       radios.forEach(r => { r.checked = Number(r.value) === model.limit; });
       syncStart();
       render();
