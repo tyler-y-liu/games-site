@@ -217,7 +217,7 @@ const ParkModel = (() => {
       idle: 0, hintN: 0, glow: -1, price: 0, coins: 0, dots: false, colors: true,
       mistakes: { zone: 0, num: 0, pay: 0 }, passed: false,
       unlocked: 0, best: LEVELS.map(() => 0), skill: LEVELS.map(() => 0), stats: {},
-      garage: START_GARAGE, newCar: -1, goodN: 0, events: [], gateLog: null
+      garage: START_GARAGE, pick: -1, newCar: -1, goodN: 0, events: [], gateLog: null
     };
     const emit = (t, name, data) => m.events.push({ t, name, data });
     const say = (...names) => emit('voice', names.length > 1 ? names : names[0]);
@@ -271,7 +271,9 @@ const ParkModel = (() => {
     function newCar() {
       m.k++;
       m.carBad = false; m.idle = 0; m.hintN = 0; m.glow = -1; m.coins = 0;
-      const color = LIVERIES[Math.floor(rng() * m.garage)];
+      // 車房揀咗車：每關第一架就係佢；之後嗰幾架由其餘嘅車輪住嚟，唔好成個場同一隻色
+      const pool = m.pick < 0 ? LIVERIES.slice(0, m.garage) : m.k === 1 ? [LIVERIES[m.pick]] : LIVERIES.slice(0, m.garage).filter((_, i) => i !== m.pick);
+      const color = pick(pool);
       if (lv().key === 'pay') {
         const max = lv().price[sk()];
         let p;
@@ -324,11 +326,12 @@ const ParkModel = (() => {
     }
 
     // 原本 finishLevel 收尾嗰段：闸门过咗之后照旧行呢度（烟花、新车、done 语音一样唔变）
-    function endLevel() {
+    // quiet：答啱咗、讚緊嗰陣就返主頁——照結算記錄，但唔好再出聲
+    function endLevel(quiet) {
       m.phase = 'levelDone'; m.t = 0;
-      emit('sfx', m.passed ? 'fanfare' : 'soft');
+      if (!quiet) emit('sfx', m.passed ? 'fanfare' : 'soft');
       const last = m.passed && m.level === LEVELS.length - 1;
-      say(m.passed ? (last ? 'finale' : 'done') : 'retry');
+      if (!quiet) say(m.passed ? (last ? 'finale' : 'done') : 'retry');
       emit('log', null, {
         level: m.level, stars: m.stars.filter(Boolean).length, cars: m.cars, zone: m.mistakes.zone,
         num: m.mistakes.num, pay: m.mistakes.pay, skill: m.skill[m.level], gate: m.gateLog
@@ -454,7 +457,7 @@ const ParkModel = (() => {
       home() {
         if (m.phase === 'splash') return false;
         // 闸内回主页 / 按 Esc：题当冇发生过（kg.abort() 只回滚 seen，不算答错、唔会漏放行）
-        if (m.phase === 'gate') kg.abort();
+        if (m.phase === 'gate') { if (kg.state().opened) endLevel(true); else kg.abort(); }
         m.phase = 'title'; m.t = 0; m.car = null; say(null);
         return true;
       },
@@ -469,16 +472,22 @@ const ParkModel = (() => {
         startLevel(m.level);
         return true;
       },
+      // 車房揀車：只喺今次打開有效，唔寫入存檔
+      pickCar(i) {
+        if (m.phase !== 'garage' || !(i >= 0 && i < m.garage)) return false;
+        m.pick = i;
+        return true;
+      },
       openGarage() {
         if (m.phase !== 'title') return false;
         m.phase = 'garage'; m.t = 0;
         return true;
       },
-      update(dt) {
+      update(dt, speaking) {
         m.t += dt; m.time += dt;
         if (m.lock > 0) m.lock = Math.max(0, m.lock - dt);
         // 闸门：答对 + 停 0.6 秒才放行（呢句要放喺 play 守卫之前，唔系永远唔会行）
-        if (m.phase === 'gate') { if (kg.tick(dt) === 'open') endLevel(); return; }
+        if (m.phase === 'gate') { if (kg.tick(dt, speaking) === 'open') endLevel(); return; }
         if (m.phase === 'gap' && m.t >= T.nextCar) { newCar(); m.phase = 'play'; m.t = 0; return; }
         if (m.phase !== 'play' || !m.car) return;
         const c = m.car;
@@ -652,9 +661,12 @@ const ParkAudio = (() => {
     voiceNode = s;
   }
 
+  // 真係有一句播緊、而且聽得到。靜音 / 俾瀏覽器攔住 / 未解碼都唔算：冇聲就唔使等
+  function speaking() { return !!voiceNode && !muted && ctx.state === 'running'; }
+
   function pause(v) { if (ctx) (v ? ctx.suspend() : ctx.resume()); }
 
-  return { unlock, setMuted, sfx, voice, pause, isMuted: () => muted };
+  return { unlock, setMuted, sfx, voice, speaking, pause, isMuted: () => muted };
 })();
 
 </script>
@@ -671,6 +683,7 @@ const Layout = {
   bear: { x: 150, y: 110, r: 56 },
   splashPlay: { x: 480, y: 340, r: 84 },
   tiles: [0, 1, 2, 3].map(i => ({ x: 50 + i * 223, y: 196, w: 190, h: 256 })),
+  garageTile: i => ({ x: 80 + (i % 4) * 220, y: 118 + Math.floor(i / 4) * 190, w: 140, h: 164 }),   // 車房每格：畫同撳用同一份
   garage: { x: 800, y: 110, r: 40 },  // 让出喇叭下面俾家长钮
   parent: { x: 920, y: 104 },         // 家长记录入口（DOM 钮，shared/parent-button.js）
   replay: (hasNext) => ({ x: hasNext ? 390 : 480, y: 400, r: 42 }),
@@ -1132,6 +1145,9 @@ const ParkRender = (() => {
     }
   }
 
+  // 未攞過星嘅第一關輕輕跳兩下、停一停：第一次嚟都知由邊度開始；其餘照樣點得
+  const hop = t => { const u = t % 2.4; return u < 1.25 ? -Math.abs(Math.sin(u * 5)) * 7 : 0; };
+
   function title(c, g, splash) {
     const m = g.m;
     c.fillStyle = '#3a4350'; c.fillRect(0, 0, L.W, L.H);
@@ -1150,10 +1166,12 @@ const ParkRender = (() => {
     text(c, '停車場小管理員', 520, 96, 46, '#fff');
     text(c, '揀一關', 520, 146, 22, '#c9d1da', 'center', 700);
     roundBtn(c, L.garage, '#e8590c');
-    car(c, L.garage.x, L.garage.y, ParkModel.LIVERIES[0], 0, 50, { noShadow: true });
+    car(c, L.garage.x, L.garage.y, ParkModel.LIVERIES[Math.max(0, m.pick)], 0, 50, { noShadow: true });
     if (g.hub) homeBtn(c, g, true);
     mute(c, g);
+    const first = L.tiles.findIndex((_, i) => !m.best[i]);
     L.tiles.forEach((t, i) => {
+      if (i === first) t = Object.assign({}, t, { y: t.y + hop(m.time) });
       // 关卡全开：4 张卡一律用解锁态画（冇锁、冇灰砖）
       rr(c, t.x, t.y + 5, t.w, t.h, 20); c.fillStyle = 'rgba(0,0,0,.25)'; c.fill();
       rr(c, t.x, t.y, t.w, t.h, 20); c.fillStyle = '#fffdf7'; c.fill();
@@ -1211,16 +1229,26 @@ const ParkRender = (() => {
     }
   }
 
+  // 揀中：綠底白剔
+  function tick(c, x, y, r) {
+    c.fillStyle = '#1fae4b'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = r * 0.28; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(x - r * 0.45, y); c.lineTo(x - r * 0.1, y + r * 0.38); c.lineTo(x + r * 0.5, y - r * 0.35); c.stroke();
+    c.lineCap = 'butt'; c.lineJoin = 'miter';
+  }
   function garage(c, g) {
     const m = g.m;
     c.fillStyle = '#3a4350'; c.fillRect(0, 0, L.W, L.H);
     text(c, '我的車仔', L.W / 2, 70, 40, '#fff');
     ParkModel.LIVERIES.forEach((col, i) => {
-      const x = 150 + (i % 4) * 220, y = 200 + Math.floor(i / 4) * 190;
+      const b = L.garageTile(i), x = b.x + 70, y = b.y + 82, own = i < m.garage, on = i === m.pick;
+      if (on) { rr(c, b.x, b.y, b.w, b.h, 18); c.fillStyle = 'rgba(31,174,75,.28)'; c.fill(); c.lineWidth = 6; c.strokeStyle = '#1fae4b'; c.stroke(); }
       c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 3;
       c.beginPath(); c.moveTo(x - 60, y - 70); c.lineTo(x - 60, y + 70); c.moveTo(x + 60, y - 70); c.lineTo(x + 60, y + 70); c.stroke();
-      if (i < m.garage) car(c, x, y, col, -Math.PI / 2, 120);
+      // 未揀過：自己有嘅車輕輕郁，話佢知撳得
+      if (own) car(c, x, y + (m.pick < 0 ? Math.sin(m.time * 4 + i) * 3 : 0), col, -Math.PI / 2, 120);
       else text(c, '?', x, y, 60, 'rgba(255,255,255,.3)');
+      if (on) tick(c, b.x + b.w - 20, b.y + b.h - 20, 17);
     });
     homeBtn(c, g);
   }
@@ -1382,6 +1410,7 @@ const ParkRender = (() => {
     // 地鐵家長記錄用：全港鐵最近幾程（新嘅喺前）
     netTrips(n) {
       const out = [];
+      this.reloadLog();
       this.history(SESS_KEEP + 1).forEach(s => {
         for (let i = s.items.length - 1; i >= 0; i--) {
           const x = s.items[i];
@@ -1390,18 +1419,36 @@ const ParkRender = (() => {
       });
       return out.slice(0, n || 5);
     }
-    // 觀塘線搭客最近幾程：每位乘客個站停成點（first = 嗰程第一位）
+    // 觀塘線搭客每一程（新嘅喺前）：睇停錯有冇愈嚟愈少，所以逐程計數，唔係淨係得總數。
+    // near（下一站就到）停啱都唔證明認得個站名：照列站名，唔入 self / of
     stopTrips(n) {
       const out = [];
+      this.reloadLog();
       this.history(SESS_KEEP + 1).reverse().forEach(s => {
         let cur = null;
         s.items.forEach(x => {
           if (x.kind !== 'stop' || !x.answer) return;
-          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [] }; out.push(cur); }
-          cur.stops.push(x.answer + ' ' + stopHow(x));
+          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [], self: 0, of: 0, wrong: 0, passed: 0 }; out.push(cur); }
+          cur.stops.push(x.answer + (x.near ? '（下一站就到，唔計）' : ''));
+          if (x.near) return;
+          cur.of++;
+          if (x.self) cur.self++;
+          if (x.passed) cur.passed++;
+          cur.wrong += Math.max(0, (x.taps || 1) - 1);
         });
       });
-      return out.reverse().slice(0, n || 5);
+      return out.reverse().slice(0, n || SESS_KEEP);
+    }
+    // 結論一句：最近 5 程同再之前比。兩邊都要計到 4 位乘客先講有冇進步，太少就淨係報數
+    stopTrend(trips) {
+      const sum = a => a.reduce((r, t) => ({ self: r.self + t.self, of: r.of + t.of }), { self: 0, of: 0 });
+      const now = sum(trips.slice(0, 5)), old = sum(trips.slice(5));
+      if (!now.of) return '';
+      const text = '最近 ' + Math.min(5, trips.length) + ' 程，' + now.of + ' 位乘客有 ' + now.self + ' 位第一次就停啱';
+      if (!old.of) return text + '。';
+      const d = now.self / now.of - old.self / old.of;
+      return text + '；再之前 ' + old.of + ' 位有 ' + old.self + ' 位' +
+        (now.of < 4 || old.of < 4 ? '。' : d >= 0.15 ? '，認得多咗。' : d <= -0.15 ? '，近排生疏咗，可以陪佢讀多次站牌。' : '，差唔多。');
     }
     // 複製記錄：纯文字，家长可以贴去 WhatsApp / 记事本；一关一行
     historyText(n) {
@@ -1531,7 +1578,7 @@ const ParkRender = (() => {
     .kt-layer[hidden]{display:none}.kt-card{width:min(520px,94vw);max-height:90vh;overflow:auto;box-sizing:border-box;background:#fffdf7;border-radius:24px;padding:24px;text-align:center;box-shadow:0 16px 60px rgba(0,0,0,.28)}
     .kt-card h1,.kt-card h2{margin:0 0 10px;line-height:1.25}.kt-card p{margin:8px 0 16px;color:#5b6470;line-height:1.55}.kt-done-icon{font-size:54px;line-height:1.2}.kt-remaining{font-size:24px;font-weight:800;color:#164e63}
     .kt-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;border:0;padding:0;margin:14px 0 18px}.kt-options legend{width:100%;margin-bottom:8px;font-weight:700;color:#46505d}.kt-options label{display:block;cursor:pointer}.kt-options input{position:absolute;opacity:0;pointer-events:none}.kt-options span{display:block;padding:9px 13px;border:2px solid #d8dee5;border-radius:12px;background:#fff;font-weight:700}.kt-options input:checked+span{border-color:#087f8c;background:#e3f5f6;color:#075e68}.kt-options input:focus-visible+span{outline:3px solid #f0a51a;outline-offset:2px}
-    .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
+    .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 8px;border-radius:50%;box-sizing:border-box;border:6px solid #1fae4b}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
     .kt-rest{margin:2px 0 14px;font-size:14px;color:#5b6470}.kt-rest summary{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:700;cursor:pointer}.kt-rest summary::before{content:"＋";margin-right:6px}.kt-rest[open] summary::before{content:"－"}.kt-rest summary::-webkit-details-marker{display:none}.kt-rest p{margin:0 0 8px;line-height:1.6}
     /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上下冇黑邊，胶囊一定落喺畫面入面，冇一個位五款每一版都吉。
        所以平時喺頂部正中，嗰度有嘢睇或者有嘢撳嗰版就由各款 shell 喺 body 加 class 搬走：kt-bottom 底部正中、kt-left 左上角、kt-side 左邊中間。
@@ -1591,7 +1638,8 @@ const ParkRender = (() => {
     let dialogOpen = false, lastTimeText = '', wasBlocked = model.blocked;
 
     // 「今輪」小结：玩过边几关、闸门自己认到 / 教过嘅字（家长睇；孩子睇插画就够）
-    function renderSummary() {
+    // live：玩緊嗰陣到鐘。重開一版一早到咗鐘嘅頁面唔知今輪玩過乜，冇記錄就唔好亂講「啱啱開始」
+    function renderSummary(live) {
       model.reloadLog();
       model.archiveIfStale();          // 页面一直开住、隔咗两个钟先再玩：上一次嘅唔好当今輪
       const items = model.roundItems();
@@ -1610,6 +1658,10 @@ const ParkRender = (() => {
       if (stops) lines.push(['地鐵', '停咗 ' + stops + ' 個站，去到' + rail[rail.length - 1].at]);
       if (s.length) lines.push(['自己認到', s.join('、')]);
       if (t.length) lines.push(['教過', t.join('、')]);
+      // 觀塘線「下一站就到」嘅乘客兩邊都唔算，但真係送到咗：唔寫就好似乜都冇做過
+      const sent = uniq(items.filter(x => x.kind === 'stop' && x.near && x.answer).map(x => String(x.answer))).filter(v => s.indexOf(v) < 0 && t.indexOf(v) < 0);
+      if (sent.length) lines.push(['仲送咗乘客去', sent.join('、')]);
+      if (!lines.length && live) lines.push(['今輪', '啱啱開始，未玩完一關']);
       sumBox.textContent = '';
       lines.forEach((ln, i) => {
         if (i) sumBox.appendChild(document.createElement('br'));
@@ -1635,7 +1687,7 @@ const ParkRender = (() => {
     function tick(active, midLevel) {
       model.tick(!!active && !dialogOpen && !document.hidden && !model.blocked, !!midLevel);
       if (model.blocked && !wasBlocked) {
-        renderSummary();
+        renderSummary(true);
         // 只喺「玩紧玩紧到钟」嗰下通知一次；重开页面时本来已经到钟就唔讲
         if (settings.onTimeUp) settings.onTimeUp();
       }
@@ -1815,9 +1867,10 @@ const ParkRender = (() => {
   // 四档阶梯。ask/hint 是「自己答对」，narrow/show 是「教过一次」（byRescue），
   // 所以档位名字要跟计分口径对上，不能只当装饰。
   const STAGES = ['ask', 'hint', 'narrow', 'show'];
-  // attempts：答错次数上限，到 3 就只剩正确那张；hold：答对后定格 0.6 秒再走；
+  // attempts：答错次数上限，到 3 就只剩正确那张；hold：答对后最少定格 0.6 秒再走，
+  // 「gate_ok」还没念完就等它念完 + breath（录音 1–1.5 秒，写死 0.6 秒会被过关那句盖掉），最多等到 holdMax；
   // idleToShow：走神保护（45 秒没点就把画面压到只剩正确答案），它绝不代替小朋友点。
-  const CAP = { attempts: 3, hold: 0.6, idleToShow: 45 };
+  const CAP = { attempts: 3, hold: 0.6, breath: 0.25, holdMax: 2.5, idleToShow: 45 };
   const EPS = 1e-9;                 // 浮点 dt 累加（0.3+0.3 这类）不能因为误差卡在门槛下
   const MAX_COUNT = 9999;           // 计数夹子：足够大，又不会让存档无限长大
   const MAX_TS = 4102444800000;     // 2100-01-01；时间戳不能用 9999 这种计数夹子夹
@@ -2008,7 +2061,7 @@ const ParkRender = (() => {
       cur = {
         kp: kpId, stage: 0, attempts: 0,
         all: q.choices.slice(), rightOrig: right, visible: visible, removed: [],
-        wrongOrig: -1, opened: false, byRescue: false, holdT: 0, idle: 0,
+        wrongOrig: -1, opened: false, byRescue: false, holdT: 0, holdFor: CAP.hold, idle: 0,
         q: Array.isArray(q.q) ? q.q.slice() : []
       };
       const r = rec(kpId);
@@ -2081,13 +2134,16 @@ const ParkRender = (() => {
 
     // 返回 null | 'open'。'open' = 可以进 levelDone 了。全程只有「答对 + hold 满」才会 'open'：
     // 没有任何超时自动放行（decisions D2 的第一条铁律）。
-    function tick(dt) {
+    // speaking = 这一刻真的听得到人声（各款 audio.speaking()）；不传 / 静音 / 没声音 = 照旧 hold 就走。
+    // 地铁不传：它的人声排队播，过关那句本来就等夸奖念完。
+    function tick(dt, speaking) {
       if (!cur) return null;
       let d = Number(dt);
       if (!isFinite(d) || d <= 0) d = 0;            // 卡帧 / 负数 dt 不能让计时器倒退
       if (cur.opened) {
         cur.holdT += d;
-        return cur.holdT + EPS >= CAP.hold ? 'open' : null;
+        if (speaking) cur.holdFor = Math.min(CAP.holdMax, Math.max(cur.holdFor, cur.holdT + CAP.breath));
+        return cur.holdT + EPS >= cur.holdFor ? 'open' : null;
       }
       cur.idle += d;
       if (cur.stage < 3 && cur.idle + EPS >= CAP.idleToShow) {
@@ -2520,7 +2576,7 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
   function flush() {
     const ev = g.m.events.splice(0);
     // 每次认啱认错都落盘：中途离开，家长记录都不会少
-    if (ev.some(e => e.t === 'sfx' && ['buzz', 'beep', 'gate'].includes(e.name))) store.set('progress', g.snapshot());
+    if (ev.some(e => e.t === 'sfx' && ['buzz', 'beep', 'gate', 'ding'].includes(e.name))) store.set('progress', g.snapshot());
     ev.forEach(e => {
       if (e.t === 'sfx') ParkAudio.sfx(e.name);
       else if (e.t === 'voice') ParkAudio.voice(e.name);
@@ -2555,7 +2611,12 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
   function tap(p) {
     const m = g.m;
     if (m.phase === 'splash') return g.advance();
-    if (m.phase === 'garage') { if (inCircle(p, L.home, 8)) g.home(); return; }
+    if (m.phase === 'garage') {
+      if (inCircle(p, L.home, 8)) return void g.home();
+      const i = ParkModel.LIVERIES.findIndex((_, k) => inRect(p, L.garageTile(k)));
+      if (g.pickCar(i)) ParkAudio.sfx('ding');
+      return;
+    }
     if (inCircle(p, L.mute, 8)) return toggleMute();
     if (m.phase === 'title') {
       if (inCircle(p, L.garage, 8)) { if (g.openGarage()) ParkAudio.sfx('tap'); return; }
@@ -2574,6 +2635,8 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
       return;
     }
     if (m.phase === 'intro') { if (g.advance()) ParkAudio.sfx('tap'); return; }
+    // 過關頁兩個掣疊住閘題啲卡：答啱之後仲連撳緊，唔可以一轉頁就撳中「下一關 / 重玩」
+    if (m.phase === 'levelDone' && m.t < 0.8) return;
     if (m.phase === 'levelDone') {
       const hasNext = m.level < ParkModel.LEVELS.length - 1;
       if (inCircle(p, L.next, 10)) { if (hasNext) g.next(); else g.home(); }   // 最後一關：綠色主掣返主頁
@@ -2702,16 +2765,16 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
       '<p class="sum">' + esc(KnowledgeGate.summary(kps).text) + '</p>' +   // 第一眼結論（review-1215#2）
       (played ? '<p>' + esc(played) + '</p>' : '') +
       '<h2 class="sec first">知識點（每關出口嘅閘門）</h2>' +
-      '<p>教過＝答錯過或者要靠提示；自己識＝考過三次、連續兩次自己答啱。</p>' +
+      '<p>教過＝再試過或者要靠提示；自己識＝考過三次、連續兩次自己答啱。</p>' +
       '<div class="tables">' +
-      '<div class="col">' + (kpRows ? '<table class="kps"><tr><th>知識點</th><th>自己答啱</th><th>教過</th><th>答錯</th><th>狀態</th></tr>' + kpRows + '</table>' : '') +
+      '<div class="col">' + (kpRows ? '<table class="kps"><tr><th>知識點</th><th>自己答啱</th><th>教過</th><th>再試</th><th>狀態</th></tr>' + kpRows + '</table>' : '') +
       clock.restHTML(kps.filter(blank).map(k => k.label)) + '</div>' +
-      '<div class="col side"><h2 class="sec">玩嗰陣嘅對錯</h2>' +
-      (statRows ? '<table class="stats"><tr><th>項目</th><th>啱</th><th>錯</th></tr>' + statRows + '</table>'
+      '<div class="col side"><h2 class="sec">玩嗰陣嘅表現</h2>' +
+      (statRows ? '<table class="stats"><tr><th>項目</th><th>啱</th><th>再試</th></tr>' + statRows + '</table>'
         : '<p>未有統計，玩過就會有。</p>') +
       '</div></div>' +
       '<h2 class="sec last">最近幾關</h2>' +
-      (rows ? '<table><tr><th>時間</th><th>關卡</th><th>星</th><th>認錯號碼</th><th>認錯字母</th><th>畀錯錢</th></tr>' + rows + '</table>'
+      (rows ? '<table><tr><th>時間</th><th>關卡</th><th>星</th><th>號碼再試</th><th>字母再試</th><th>畀錢再試</th></tr>' + rows + '</table>'
         : '<p>未有記錄，玩完一關就會有。</p>') +
       clock.historyHTML() + '<button id="parentClose">關閉</button></div>';
     clock.wireHistory(panel);
@@ -2751,9 +2814,9 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
     }
     // 拖紧车嘅时候唔计「冇动静」：佢喺度谂紧
     if (g.drag) g.m.idle = 0;
-    if (!blocked && panel.hidden) { g.update(dt); flush(); }
+    if (!blocked && panel.hidden) { g.update(dt, ParkAudio.speaking()); flush(); }
     ParkRender.draw(c, g);
-    parentBtn.tick(panel.hidden && !paused && !clock.blocked && !clock.dialogOpen && g.m.phase !== 'gate');
+    parentBtn.tick(panel.hidden && !paused && !clock.blocked && !clock.dialogOpen && g.m.phase !== 'gate' && g.m.phase !== 'garage');
     requestAnimationFrame(frame);
   }
 

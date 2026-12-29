@@ -204,7 +204,7 @@ const BusModel = (() => {
       bellRung: false, bellHint: false, announced: false, nudged: false, lock: 0, hintAt: 0, hintOn: false,
       doorPax: null, queue: [], passed: false, gateLog: null, gateL1Kp: null,
       unlocked: 0, best: LEVELS.map(() => 0), skill: LEVELS.map(() => 0), words: {},
-      depot: START_DEPOT, newBus: -1, newSaid: true, livery: 0, goodN: 0, events: []
+      depot: START_DEPOT, newBus: -1, newSaid: true, livery: 0, pick: -1, goodN: 0, openAt: 0, events: []
     };
     const emit = (t, name, data) => m.events.push({ t, name, data });
     const say = (...names) => emit('voice', names.length > 1 ? names : names[0]);
@@ -291,9 +291,16 @@ const BusModel = (() => {
         bellRung: false, bellHint: false, announced: false, nudged: false, lock: 0, hintOn: false,
         stars: [], segBad: false, mistakes: { board: 0, seat: 0, falseBell: 0, missedBell: 0 },
         passed: false, doorPax: null, newBus: -1, newSaid: true, gateLog: null,
-        livery: Math.floor(rng() * m.depot) });
+        livery: m.pick >= 0 ? m.pick : Math.floor(rng() * m.depot) });
       say('l' + (i + 1) + '_intro');
       return true;
+    }
+
+    // 窗外而家畫邊個地方（字庫 id，冇就 null）：停站同駛走緊都係嗰個站。
+    // 淨係睇字嗰兩關開咗門先畫——撳唔撳鐘要靠睇字決定，未到就見到個海等於報咗答案；閘題考緊字都收埋
+    function place() {
+      if (m.phase === 'gate' || (m.phase === 'arrive' && m.tier > 1)) return null;
+      return m.route[m.phase === 'drive' ? m.k - 1 : m.k] || null;
     }
 
     const aboard = () => m.pax.filter(p => p.state === 'seated' || p.state === 'boarding');
@@ -314,7 +321,7 @@ const BusModel = (() => {
         m.stars.push(!m.segBad); m.segBad = false;
         m.queue = (k === L ? aboard() : off).map(p => p.id);
       } else m.queue = [];
-      m.phase = 'alight'; m.t = 0;
+      m.phase = 'alight'; m.t = 0; m.openAt = m.time;
       emit('sfx', 'doors');
     }
 
@@ -438,11 +445,12 @@ const BusModel = (() => {
       endLevel();
     }
 
-    function endLevel() {
+    // quiet：答啱咗、讚緊嗰陣就返主頁——照結算記錄，但唔好再出聲
+    function endLevel(quiet) {
       const lv = m.level;
       m.phase = 'levelDone'; m.t = 0;
-      emit('sfx', m.passed ? 'fanfare' : 'soft');
-      say(!m.passed ? 'retry' : lv === LEVELS.length - 1 ? 'finale' : 'done');
+      if (!quiet) emit('sfx', m.passed ? 'fanfare' : 'soft');
+      if (!quiet) say(!m.passed ? 'retry' : lv === LEVELS.length - 1 ? 'finale' : 'done');
       emit('log', null, Object.assign({ level: lv, segs: m.stars.length,
         stars: m.stars.filter(Boolean).length, passed: m.passed, skill: startedSkill, gate: m.gateLog }, m.mistakes));
     }
@@ -477,7 +485,8 @@ const BusModel = (() => {
       if (m.phase === 'splash') { m.phase = 'title'; m.t = 0; say('hello'); return true; }
       if (m.phase === 'intro' && m.t >= T.introGuard) { startArrive(); return true; }
       // 闸内不吃别的输入：已经答对（opened）就直接收尾，否则什么都不做
-      if (m.phase === 'gate') { if (gate.state().opened) endLevel(); return false; }
+      // 收尾要回 true：回 false 外壳会当冇嘢做、即刻接住叫 next()，撳一下空格就跳咗结算页
+      if (m.phase === 'gate') { if (!gate.state().opened) return false; endLevel(); return true; }
       return false;
     }
     function next() {
@@ -486,11 +495,17 @@ const BusModel = (() => {
       return selectLevel(m.level + 1);
     }
     function replay() { return m.phase === 'levelDone' && selectLevel(m.level); }
+    // 車廠揀車：之後每程都揸佢。只喺今次打開有效，唔寫入存檔
+    function pickBus(i) {
+      if (m.phase !== 'depot' || !(i >= 0 && i < m.depot)) return false;
+      m.pick = i;
+      return true;
+    }
     function openDepot() { if (m.phase !== 'title') return false; m.phase = 'depot'; m.t = 0; return true; }
     function home() {
       if (m.phase === 'splash' || m.phase === 'title') return false;
       // 闸内回主页照常有效：离开不算答错，这一题直接作废（seen 回滚，不记 w / attempts）
-      if (m.phase === 'gate') gate.abort();
+      if (m.phase === 'gate') { if (gate.state().opened) endLevel(true); else gate.abort(); }
       m.phase = 'title'; m.t = 0; emit('voice', null);
       return true;
     }
@@ -504,7 +519,7 @@ const BusModel = (() => {
       return true;
     }
 
-    function update(dt) {
+    function update(dt, speaking) {
       m.time += dt; m.t += dt;
       if (m.lock > 0) m.lock = Math.max(0, m.lock - dt);
       // 走完路的乘客落定
@@ -539,8 +554,8 @@ const BusModel = (() => {
         }
         if (m.t >= T.drive) startArrive();
       } else if (ph === 'gate') {
-        // 答对后定格 0.6 秒再放行；保底档不点永远不会自己过（超时只是把画面压到只剩正确那张）
-        if (gate.tick(dt) === 'open') endLevel();
+        // 答对那句念完（最少 0.6 秒）再放行；保底档不点永远不会自己过（超时只是把画面压到只剩正确那张）
+        if (gate.tick(dt, speaking) === 'open') endLevel();
       } else if (ph === 'levelDone') {
         if (!m.newSaid && m.t >= T.newBus) { m.newSaid = true; emit('sfx', 'star'); say('newbus'); }
       }
@@ -566,8 +581,8 @@ const BusModel = (() => {
     const snapshot = () => ({ unlocked: m.unlocked, best: m.best, skill: m.skill, depot: m.depot,
       words: m.words, kb: gate.dump() });
 
-    return { m, T, update, advance, selectLevel, next, replay, home, openDepot, tapPax, tapDeck, bell, bellLive,
-      sayStop, stopTapLive, restore, snapshot, aboard, waiting, alighters, canSelect,
+    return { m, T, update, advance, selectLevel, next, replay, home, openDepot, pickBus, tapPax, tapDeck, bell, bellLive,
+      sayStop, stopTapLive, place, restore, snapshot, aboard, waiting, alighters, canSelect,
       gate: gateView, gateAnswer: answerGate, gateRepeat: repeatGate, gateState: gate.state,
       mastery: () => gate.state().mastery,
       kb: () => gate.state().kb };
@@ -692,9 +707,12 @@ const BusAudio = (() => {
     voiceNode = s;
   }
 
+  // 真係有一句播緊、而且聽得到。靜音 / 俾瀏覽器攔住 / 未解碼都唔算：冇聲就唔使等
+  function speaking() { return !!voiceNode && !muted && ctx.state === 'running'; }
+
   function pause(v) { if (ctx) (v ? ctx.suspend() : ctx.resume()); }
 
-  return { unlock, setMuted, sfx, voice, pause, isMuted: () => muted };
+  return { unlock, setMuted, sfx, voice, speaking, pause, isMuted: () => muted };
 })();
 
 </script>
@@ -718,6 +736,7 @@ const Layout = {
   bear: { x: 150, y: 96, r: 56 },
   splashPlay: { x: 480, y: 330, r: 84 },
   tiles: [0, 1, 2, 3].map(i => ({ x: 50 + i * 223, y: 196, w: 190, h: 256 })),
+  depotTile: i => ({ x: 34 + (i % 4) * 226, y: 98 + Math.floor(i / 4) * 210, w: 210, h: 190 }),   // 車廠每格：畫同撳用同一份
   depot: { x: 800, y: 104, r: 40 },   // 让出喇叭下面俾家长钮：同喇叭、家长钮嘅命中圈都唔重叠
   parent: { x: 920, y: 104 },          // 家长记录入口（DOM 钮，shared/parent-button.js）
   introPlay: { x: 742, y: 404, r: 38 },
@@ -874,7 +893,95 @@ const BusRender = (() => {
     c.fillStyle = '#f2f2f2';
     const dash = ((scroll % 120) + 120) % 120;
     for (let x = -dash; x < L.W; x += 120) c.fillRect(x, 508, 60, 8);
-    if (sx !== null) busStop(c, sx);
+  }
+
+  // ───────── 去到邊就見到邊 ─────────
+  // 每個字一幅景（照字卡圖個樣畫返細細簡簡嘅平面版），跟住站牌一齊駛入駛出。x = 幅景正中，地面 y = 400。
+  // 幅景闊過半個畫面：左邊界停站時俾架巴士遮住，右邊界喺畫面外，所以見唔到接口
+  const box = (c, col, x, y, w, h) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  const blob = (c, col, x, y, r) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); };
+  const poly = (c, col, pts) => { c.fillStyle = col; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); c.fill(); };
+  function tree(c, x, s, col) {
+    box(c, '#8a5f3c', x - 8 * s, 400 - 90 * s, 16 * s, 90 * s);
+    blob(c, col || '#5fae4e', x, 400 - 120 * s, 46 * s); blob(c, col || '#5fae4e', x - 32 * s, 400 - 96 * s, 32 * s); blob(c, col || '#5fae4e', x + 32 * s, 400 - 96 * s, 32 * s);
+  }
+  const PLACES = {
+    海(c, x, t) {
+      box(c, '#3f9fdc', x - 500, 236, 1000, 164);
+      c.fillStyle = 'rgba(255,255,255,.55)';
+      for (let i = 0; i < 22; i++) c.fillRect(x - 480 + (i * 137) % 940 + Math.sin(t * 1.4 + i) * 9, 252 + (i % 7) * 18, 46, 4);
+      const bx = x + 60 + Math.sin(t * 0.5) * 26, by = 246 + Math.sin(t * 2) * 3;
+      poly(c, '#fff', [[bx, by - 92], [bx + 54, by - 16], [bx, by - 16]]); poly(c, '#ffd34d', [[bx - 6, by - 76], [bx - 6, by - 16], [bx - 42, by - 16]]);
+      poly(c, '#e2463a', [[bx - 56, by - 10], [bx + 66, by - 10], [bx + 44, by + 16], [bx - 36, by + 16]]);
+      box(c, '#f0dba6', x - 500, 372, 1000, 28);
+    },
+    山(c, x) {
+      poly(c, '#8cc58a', [[x - 470, 400], [x - 210, 190], [x + 20, 400]]); poly(c, '#8cc58a', [[x + 40, 400], [x + 250, 170], [x + 500, 400]]);
+      poly(c, '#4c9f50', [[x - 260, 400], [x + 30, 88], [x + 310, 400]]); poly(c, '#5fb463', [[x - 260, 400], [x + 30, 88], [x + 60, 400]]);
+      c.fillStyle = 'rgba(255,255,255,.9)'; c.beginPath(); c.ellipse(x - 70, 176, 54, 15, 0, 0, 7); c.ellipse(x - 30, 166, 36, 16, 0, 0, 7); c.fill();
+    },
+    林(c, x) {
+      box(c, '#3f7f45', x - 500, 300, 1000, 100);
+      for (let i = 0; i < 9; i++) tree(c, x - 440 + i * 110, 1.55 + (i % 3) * 0.16, ['#3f8f4a', '#4c9f50', '#387f43'][i % 3]);
+      for (let i = 0; i < 9; i++) tree(c, x - 490 + i * 116, 1.1 + (i % 2) * 0.12, ['#6abb57', '#5fae4e'][i % 2]);
+    },
+    園(c, x, t) {
+      c.fillStyle = '#8fce6c'; c.beginPath(); c.ellipse(x - 200, 400, 380, 70, 0, Math.PI, 0); c.ellipse(x + 260, 400, 340, 92, 0, Math.PI, 0); c.fill();
+      tree(c, x - 230, 1.2); tree(c, x + 270, 1.5);
+      box(c, '#e2463a', x - 60, 214, 10, 186); box(c, '#e2463a', x + 10, 214, 10, 186);              // 滑梯
+      box(c, '#ffd34d', x - 66, 244, 92, 12); poly(c, '#3a7bd5', [[x + 20, 246], [x + 38, 246], [x + 150, 400], [x + 118, 400]]);
+      c.fillStyle = '#ffd34d'; for (let y = 276; y < 396; y += 26) c.fillRect(x - 56, y, 72, 6);
+      poly(c, '#2f8f5b', [[x - 76, 214], [x - 20, 172], [x + 36, 214]]);
+      const a = Math.sin(t * 2) * 0.35, sx = x - 340; c.strokeStyle = '#6b7380'; c.lineWidth = 6;   // 鞦韆
+      c.beginPath(); c.moveTo(sx - 60, 400); c.lineTo(sx - 40, 240); c.lineTo(sx + 40, 240); c.lineTo(sx + 60, 400); c.stroke();
+      c.lineWidth = 3; c.beginPath(); c.moveTo(sx, 240); c.lineTo(sx + Math.sin(a) * 110, 240 + Math.cos(a) * 110); c.stroke(); box(c, '#e2463a', sx + Math.sin(a) * 110 - 18, 240 + Math.cos(a) * 110, 36, 7);
+    },
+    校(c, x) {
+      box(c, '#f2c46a', x - 290, 236, 580, 164); box(c, '#d9a54a', x - 290, 228, 580, 12);
+      box(c, '#f7d58c', x - 66, 164, 132, 236); poly(c, '#d9604a', [[x - 80, 166], [x, 108], [x + 80, 166]]);
+      blob(c, '#fff', x, 200, 27); c.lineWidth = 4; c.strokeStyle = '#39424e'; c.beginPath(); c.arc(x, 200, 27, 0, 7); c.moveTo(x, 183); c.lineTo(x, 200); c.lineTo(x + 13, 206); c.stroke();
+      box(c, '#6b7380', x - 2, 80, 4, 32); poly(c, '#e2463a', [[x + 2, 80], [x + 32, 89], [x + 2, 98]]);
+      [-262, -198, -134, 86, 150, 214].forEach(dx => [258, 326].forEach(y => { box(c, '#fff', x + dx - 3, y - 3, 50, 50); box(c, '#8fc6e8', x + dx, y, 44, 44); }));
+      box(c, '#8a5f3c', x - 30, 322, 60, 78); tree(c, x + 350, 1); tree(c, x - 350, 1);
+    },
+    院(c, x) {
+      box(c, '#f4f6f8', x - 130, 130, 260, 270); box(c, '#c9d3dd', x - 142, 120, 284, 14);
+      box(c, '#e6ebf0', x - 300, 226, 170, 174); box(c, '#e6ebf0', x + 130, 226, 170, 174); box(c, '#c9d3dd', x - 306, 218, 176, 10); box(c, '#c9d3dd', x + 130, 218, 176, 10);
+      box(c, '#e2463a', x - 13, 150, 26, 80); box(c, '#e2463a', x - 40, 177, 80, 26);
+      [-280, -210, 156, 226].forEach(dx => [246, 312].forEach(y => box(c, '#8fc6e8', x + dx, y, 48, 44)));
+      [-104, 60].forEach(dx => box(c, '#8fc6e8', x + dx, 256, 44, 44)); box(c, '#3a7bd5', x - 62, 312, 124, 12); box(c, '#a9d3ec', x - 50, 324, 100, 76); box(c, '#fff', x - 2, 324, 4, 76);
+    },
+    市(c, x) {
+      [[-330, '#3a7bd5'], [-40, '#e2463a'], [250, '#2f8f5b']].forEach(([dx, col], k) => {
+        const l = x + dx - 130; box(c, '#8a5f3c', l + 6, 210, 10, 190); box(c, '#8a5f3c', l + 244, 210, 10, 190); box(c, '#f3e2c4', l + 16, 236, 228, 90);
+        for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#fff4e0' : col; c.fillRect(l - 6 + i * 34, 172, 34, 50); c.beginPath(); c.arc(l + 11 + i * 34, 222, 17, 0, Math.PI); c.fill(); }
+        box(c, '#b07a48', l, 324, 260, 76);
+        for (let i = 0; i < 9; i++) { const f = ['#e2463a', '#f2b632', '#6abb57'][(i / 3 | 0) + k > 2 ? (i / 3 | 0) + k - 3 : (i / 3 | 0) + k]; blob(c, f, l + 24 + i * 27, 314, 14); blob(c, f, l + 36 + i * 26, 294, 13); }
+      });
+    },
+    橋(c, x, t) {
+      box(c, '#8fce6c', x - 500, 330, 1000, 70); tree(c, x - 380, 1.3); tree(c, x + 390, 1.3);
+      poly(c, '#57b4e6', [[x - 130, 330], [x + 130, 330], [x + 210, 400], [x - 210, 400]]);
+      c.fillStyle = 'rgba(255,255,255,.6)'; for (let i = 0; i < 6; i++) c.fillRect(x - 110 + (i * 71 + t * 22) % 190, 342 + i * 9, 34, 4);
+      c.fillStyle = '#b3a593'; c.beginPath(); c.moveTo(x - 330, 372); c.quadraticCurveTo(x, 120, x + 330, 372); c.lineTo(x + 180, 372);   // 石拱橋
+      c.quadraticCurveTo(x, 190, x - 180, 372); c.closePath(); c.fill();
+      c.lineWidth = 9; c.strokeStyle = '#8f8272'; c.beginPath(); c.moveTo(x - 330, 338); c.quadraticCurveTo(x, 88, x + 330, 338); c.stroke();
+      for (let i = -4; i <= 4; i++) { const y = 246 - 34 + i * i * 6.1; box(c, '#8f8272', x + i * 66 - 5, y, 10, 40); }
+    }
+  };
+  function placeScene(c, g, sx) {
+    const m = g.m, id = g.place();
+    if (!id || !PLACES[id]) return;
+    const x = L.stopX + sx + 90, l = Math.max(0, x - 490), r = Math.min(L.W, x + 490);
+    if (r <= l) return;
+    c.save();
+    if (m.tier > 1) c.globalAlpha = clamp01((m.time - m.openAt) / 0.7);   // 淨睇字嗰兩關：開門嗰下先慢慢現出嚟
+    c.beginPath(); c.rect(l, 0, r - l, 400); c.clip();
+    const sky = c.createLinearGradient(0, 0, 0, 400);
+    sky.addColorStop(0, '#8fd0ff'); sky.addColorStop(1, '#dff3ff');
+    c.fillStyle = sky; c.fillRect(l, 0, r - l, 400);
+    PLACES[id](c, x, m.time);
+    c.restore();
   }
 
   function busStop(c, sx) {
@@ -1156,6 +1263,9 @@ const BusRender = (() => {
     playIcon(c, L.introPlay.x, L.introPlay.y, r * 0.6);
   }
 
+  // 未攞過星嘅第一關輕輕跳兩下、停一停：第一次嚟都知由邊度開始；其餘照樣點得
+  const hop = t => { const u = t % 2.4; return u < 1.25 ? -Math.abs(Math.sin(u * 5)) * 7 : 0; };
+
   function title(c, g, splash) {
     const m = g.m;
     scroll = m.time * 30;
@@ -1172,10 +1282,12 @@ const BusRender = (() => {
     mute(c, g);
     const d = L.depot;
     roundBtn(c, d, '#fff');
-    miniBus(c, d.x - 26, d.y - 20, 0.11, BusModel.LIVERIES[m.depot - 1]);
+    miniBus(c, d.x - 26, d.y - 20, 0.11, BusModel.LIVERIES[m.pick >= 0 ? m.pick : m.depot - 1]);
     c.beginPath(); c.arc(d.x + 28, d.y - 28, 15, 0, Math.PI * 2); c.fillStyle = '#e0457b'; c.fill();
     text(c, String(m.depot), d.x + 28, d.y - 27, 17, '#fff');
+    const first = L.tiles.findIndex((_, i) => !m.best[i]);
     L.tiles.forEach((t, i) => {
+      if (i === first) t = Object.assign({}, t, { y: t.y + hop(m.time) });
       // 四关一开始全部点得：没有锁、没有灰砖（旧的 i <= m.unlocked 分支已经拆掉）
       const band = TILE_BAND[i];
       rr(c, t.x, t.y + 6, t.w, t.h, 26); c.fillStyle = 'rgba(0,0,0,.16)'; c.fill();
@@ -1336,16 +1448,26 @@ const BusRender = (() => {
     if (g.muted) mute(c, g);   // 静音提醒要喺遮罩上面先睇得清
   }
 
+  // 揀中：綠底白剔
+  function tick(c, x, y, r) {
+    c.fillStyle = '#1fae4b'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = r * 0.28; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(x - r * 0.45, y); c.lineTo(x - r * 0.1, y + r * 0.38); c.lineTo(x + r * 0.5, y - r * 0.35); c.stroke();
+    c.lineCap = 'butt'; c.lineJoin = 'miter';
+  }
   function depot(c, g) {
     const m = g.m, all = BusModel.LIVERIES;
     c.fillStyle = '#39424e'; c.fillRect(0, 0, L.W, L.H);
     c.fillStyle = '#4a4f57'; c.fillRect(0, 78, L.W, L.H - 78);
     text(c, '我的巴士', 480, 42, 38, '#fff');
     all.forEach((lv, i) => {
-      const x = 40 + (i % 4) * 226, y = 104 + Math.floor(i / 4) * 210, own = i < m.depot;
-      rr(c, x - 6, y - 6, 210, 190, 16); c.fillStyle = own ? '#e9e4d8' : '#5b6470'; c.fill();
+      const b = L.depotTile(i), x = b.x + 6, own = i < m.depot, on = i === m.pick;
+      const y = b.y + 6 + (own && m.pick < 0 ? Math.sin(m.time * 4 + i) * 3 : 0);   // 未揀過：自己有嘅車輕輕郁，話佢知撳得
+      rr(c, b.x, b.y, b.w, b.h, 16); c.fillStyle = own ? '#e9e4d8' : '#5b6470'; c.fill();
+      if (on) { c.lineWidth = 7; c.strokeStyle = '#1fae4b'; c.stroke(); }
       if (own) miniBus(c, x + 14, y + 6, 0.36, lv);
       else { c.save(); c.globalAlpha = 0.5; miniBus(c, x + 14, y + 6, 0.36, GHOST); c.restore(); }
+      if (on) tick(c, b.x + b.w - 24, b.y + b.h - 24, 17);
     });
     homeBtn(c, g);
   }
@@ -1363,7 +1485,7 @@ const BusRender = (() => {
     scroll += speed * dt;
     scene(c, sx);
     // 站牌和等车的人在行人路上，画在巴士后面（开走时留下的人会被车身挡住）
-    if (stopK >= 0) { stopSign(c, g, sx, stopK); waiters(c, g, sx, stopK); }
+    if (stopK >= 0) { placeScene(c, g, sx); busStop(c, sx); stopSign(c, g, sx, stopK); waiters(c, g, sx, stopK); }
     const bx = L.bus.x;
     const door = (m.phase === 'alight' || m.phase === 'board' || m.phase === 'seat' || m.phase === 'boardEnd') ? 1
       : m.phase === 'depart' ? 1 - clamp01(m.t / T.doorClose) : 0;
@@ -1527,6 +1649,7 @@ const BusRender = (() => {
     // 地鐵家長記錄用：全港鐵最近幾程（新嘅喺前）
     netTrips(n) {
       const out = [];
+      this.reloadLog();
       this.history(SESS_KEEP + 1).forEach(s => {
         for (let i = s.items.length - 1; i >= 0; i--) {
           const x = s.items[i];
@@ -1535,18 +1658,36 @@ const BusRender = (() => {
       });
       return out.slice(0, n || 5);
     }
-    // 觀塘線搭客最近幾程：每位乘客個站停成點（first = 嗰程第一位）
+    // 觀塘線搭客每一程（新嘅喺前）：睇停錯有冇愈嚟愈少，所以逐程計數，唔係淨係得總數。
+    // near（下一站就到）停啱都唔證明認得個站名：照列站名，唔入 self / of
     stopTrips(n) {
       const out = [];
+      this.reloadLog();
       this.history(SESS_KEEP + 1).reverse().forEach(s => {
         let cur = null;
         s.items.forEach(x => {
           if (x.kind !== 'stop' || !x.answer) return;
-          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [] }; out.push(cur); }
-          cur.stops.push(x.answer + ' ' + stopHow(x));
+          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [], self: 0, of: 0, wrong: 0, passed: 0 }; out.push(cur); }
+          cur.stops.push(x.answer + (x.near ? '（下一站就到，唔計）' : ''));
+          if (x.near) return;
+          cur.of++;
+          if (x.self) cur.self++;
+          if (x.passed) cur.passed++;
+          cur.wrong += Math.max(0, (x.taps || 1) - 1);
         });
       });
-      return out.reverse().slice(0, n || 5);
+      return out.reverse().slice(0, n || SESS_KEEP);
+    }
+    // 結論一句：最近 5 程同再之前比。兩邊都要計到 4 位乘客先講有冇進步，太少就淨係報數
+    stopTrend(trips) {
+      const sum = a => a.reduce((r, t) => ({ self: r.self + t.self, of: r.of + t.of }), { self: 0, of: 0 });
+      const now = sum(trips.slice(0, 5)), old = sum(trips.slice(5));
+      if (!now.of) return '';
+      const text = '最近 ' + Math.min(5, trips.length) + ' 程，' + now.of + ' 位乘客有 ' + now.self + ' 位第一次就停啱';
+      if (!old.of) return text + '。';
+      const d = now.self / now.of - old.self / old.of;
+      return text + '；再之前 ' + old.of + ' 位有 ' + old.self + ' 位' +
+        (now.of < 4 || old.of < 4 ? '。' : d >= 0.15 ? '，認得多咗。' : d <= -0.15 ? '，近排生疏咗，可以陪佢讀多次站牌。' : '，差唔多。');
     }
     // 複製記錄：纯文字，家长可以贴去 WhatsApp / 记事本；一关一行
     historyText(n) {
@@ -1676,7 +1817,7 @@ const BusRender = (() => {
     .kt-layer[hidden]{display:none}.kt-card{width:min(520px,94vw);max-height:90vh;overflow:auto;box-sizing:border-box;background:#fffdf7;border-radius:24px;padding:24px;text-align:center;box-shadow:0 16px 60px rgba(0,0,0,.28)}
     .kt-card h1,.kt-card h2{margin:0 0 10px;line-height:1.25}.kt-card p{margin:8px 0 16px;color:#5b6470;line-height:1.55}.kt-done-icon{font-size:54px;line-height:1.2}.kt-remaining{font-size:24px;font-weight:800;color:#164e63}
     .kt-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;border:0;padding:0;margin:14px 0 18px}.kt-options legend{width:100%;margin-bottom:8px;font-weight:700;color:#46505d}.kt-options label{display:block;cursor:pointer}.kt-options input{position:absolute;opacity:0;pointer-events:none}.kt-options span{display:block;padding:9px 13px;border:2px solid #d8dee5;border-radius:12px;background:#fff;font-weight:700}.kt-options input:checked+span{border-color:#087f8c;background:#e3f5f6;color:#075e68}.kt-options input:focus-visible+span{outline:3px solid #f0a51a;outline-offset:2px}
-    .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
+    .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 8px;border-radius:50%;box-sizing:border-box;border:6px solid #1fae4b}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
     .kt-rest{margin:2px 0 14px;font-size:14px;color:#5b6470}.kt-rest summary{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:700;cursor:pointer}.kt-rest summary::before{content:"＋";margin-right:6px}.kt-rest[open] summary::before{content:"－"}.kt-rest summary::-webkit-details-marker{display:none}.kt-rest p{margin:0 0 8px;line-height:1.6}
     /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上下冇黑邊，胶囊一定落喺畫面入面，冇一個位五款每一版都吉。
        所以平時喺頂部正中，嗰度有嘢睇或者有嘢撳嗰版就由各款 shell 喺 body 加 class 搬走：kt-bottom 底部正中、kt-left 左上角、kt-side 左邊中間。
@@ -1736,7 +1877,8 @@ const BusRender = (() => {
     let dialogOpen = false, lastTimeText = '', wasBlocked = model.blocked;
 
     // 「今輪」小结：玩过边几关、闸门自己认到 / 教过嘅字（家长睇；孩子睇插画就够）
-    function renderSummary() {
+    // live：玩緊嗰陣到鐘。重開一版一早到咗鐘嘅頁面唔知今輪玩過乜，冇記錄就唔好亂講「啱啱開始」
+    function renderSummary(live) {
       model.reloadLog();
       model.archiveIfStale();          // 页面一直开住、隔咗两个钟先再玩：上一次嘅唔好当今輪
       const items = model.roundItems();
@@ -1755,6 +1897,10 @@ const BusRender = (() => {
       if (stops) lines.push(['地鐵', '停咗 ' + stops + ' 個站，去到' + rail[rail.length - 1].at]);
       if (s.length) lines.push(['自己認到', s.join('、')]);
       if (t.length) lines.push(['教過', t.join('、')]);
+      // 觀塘線「下一站就到」嘅乘客兩邊都唔算，但真係送到咗：唔寫就好似乜都冇做過
+      const sent = uniq(items.filter(x => x.kind === 'stop' && x.near && x.answer).map(x => String(x.answer))).filter(v => s.indexOf(v) < 0 && t.indexOf(v) < 0);
+      if (sent.length) lines.push(['仲送咗乘客去', sent.join('、')]);
+      if (!lines.length && live) lines.push(['今輪', '啱啱開始，未玩完一關']);
       sumBox.textContent = '';
       lines.forEach((ln, i) => {
         if (i) sumBox.appendChild(document.createElement('br'));
@@ -1780,7 +1926,7 @@ const BusRender = (() => {
     function tick(active, midLevel) {
       model.tick(!!active && !dialogOpen && !document.hidden && !model.blocked, !!midLevel);
       if (model.blocked && !wasBlocked) {
-        renderSummary();
+        renderSummary(true);
         // 只喺「玩紧玩紧到钟」嗰下通知一次；重开页面时本来已经到钟就唔讲
         if (settings.onTimeUp) settings.onTimeUp();
       }
@@ -1960,9 +2106,10 @@ const BusRender = (() => {
   // 四档阶梯。ask/hint 是「自己答对」，narrow/show 是「教过一次」（byRescue），
   // 所以档位名字要跟计分口径对上，不能只当装饰。
   const STAGES = ['ask', 'hint', 'narrow', 'show'];
-  // attempts：答错次数上限，到 3 就只剩正确那张；hold：答对后定格 0.6 秒再走；
+  // attempts：答错次数上限，到 3 就只剩正确那张；hold：答对后最少定格 0.6 秒再走，
+  // 「gate_ok」还没念完就等它念完 + breath（录音 1–1.5 秒，写死 0.6 秒会被过关那句盖掉），最多等到 holdMax；
   // idleToShow：走神保护（45 秒没点就把画面压到只剩正确答案），它绝不代替小朋友点。
-  const CAP = { attempts: 3, hold: 0.6, idleToShow: 45 };
+  const CAP = { attempts: 3, hold: 0.6, breath: 0.25, holdMax: 2.5, idleToShow: 45 };
   const EPS = 1e-9;                 // 浮点 dt 累加（0.3+0.3 这类）不能因为误差卡在门槛下
   const MAX_COUNT = 9999;           // 计数夹子：足够大，又不会让存档无限长大
   const MAX_TS = 4102444800000;     // 2100-01-01；时间戳不能用 9999 这种计数夹子夹
@@ -2153,7 +2300,7 @@ const BusRender = (() => {
       cur = {
         kp: kpId, stage: 0, attempts: 0,
         all: q.choices.slice(), rightOrig: right, visible: visible, removed: [],
-        wrongOrig: -1, opened: false, byRescue: false, holdT: 0, idle: 0,
+        wrongOrig: -1, opened: false, byRescue: false, holdT: 0, holdFor: CAP.hold, idle: 0,
         q: Array.isArray(q.q) ? q.q.slice() : []
       };
       const r = rec(kpId);
@@ -2226,13 +2373,16 @@ const BusRender = (() => {
 
     // 返回 null | 'open'。'open' = 可以进 levelDone 了。全程只有「答对 + hold 满」才会 'open'：
     // 没有任何超时自动放行（decisions D2 的第一条铁律）。
-    function tick(dt) {
+    // speaking = 这一刻真的听得到人声（各款 audio.speaking()）；不传 / 静音 / 没声音 = 照旧 hold 就走。
+    // 地铁不传：它的人声排队播，过关那句本来就等夸奖念完。
+    function tick(dt, speaking) {
       if (!cur) return null;
       let d = Number(dt);
       if (!isFinite(d) || d <= 0) d = 0;            // 卡帧 / 负数 dt 不能让计时器倒退
       if (cur.opened) {
         cur.holdT += d;
-        return cur.holdT + EPS >= CAP.hold ? 'open' : null;
+        if (speaking) cur.holdFor = Math.min(CAP.holdMax, Math.max(cur.holdFor, cur.holdT + CAP.breath));
+        return cur.holdT + EPS >= cur.holdFor ? 'open' : null;
       }
       cur.idle += d;
       if (cur.stage < 3 && cur.idle + EPS >= CAP.idleToShow) {
@@ -2691,8 +2841,13 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
   function tap(p) {
     const m = g.m;
     if (m.phase === 'splash') return g.advance();
-    // 车厂页只画了回主页键
-    if (m.phase === 'depot') { if (inCircle(p, L.home, 8)) g.home(); return; }
+    // 车厂页：回主页键 + 撳自己有嘅车 = 之后揸佢
+    if (m.phase === 'depot') {
+      if (inCircle(p, L.home, 8)) return void g.home();
+      const i = BusModel.LIVERIES.findIndex((_, k) => inRect(p, L.depotTile(k)));
+      if (g.pickBus(i)) BusAudio.sfx('ding');
+      return;
+    }
     if (inCircle(p, L.mute, 8)) return toggleMute();
     if (m.phase === 'title') {
       if (inCircle(p, L.depot, 8)) { if (g.openDepot()) BusAudio.sfx('tap'); return; }
@@ -2715,6 +2870,8 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
     // 站牌：点一下重播这个站的字（零扣分、零计数）
     if (m.phase !== 'splash' && g.stopTapLive() && inRect(p, L.stopHit)) return g.sayStop();
     if (m.phase === 'intro') { if (g.advance()) BusAudio.sfx('tap'); return; }
+    // 過關頁兩個掣疊住閘題啲卡：答啱之後仲連撳緊，唔可以一轉頁就撳中「下一關 / 重玩」
+    if (m.phase === 'levelDone' && m.t < 0.8) return;
     if (m.phase === 'levelDone') {
       const hasNext = m.level < BusModel.LEVELS.length - 1, goOn = hasNext || m.passed;
       if (goOn && inCircle(p, L.next, 10)) { if (hasNext) g.next(); else g.home(); }   // 最後一關過咗：綠色主掣返主頁
@@ -2824,11 +2981,11 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
       '<p class="sum">' + esc(KnowledgeGate.summary(sumRows).text) + '</p>' +
       (played ? '<p>' + esc(played) + '</p>' : '') +
       '<h2 style="margin-top:16px">邊個字未識</h2>' +
-      '<p>閘門＝每關出口考嗰條題；教過＝答錯過或者要靠提示，自己識＝考過三次、連續兩次自己答啱。</p>' +
-      (wordRows ? '<table><tr><th>字</th><th>玩法認啱</th><th>玩法認錯</th><th>閘門狀態</th></tr>' + wordRows + '</table>' : '') +
+      '<p>閘門＝每關出口考嗰條題；教過＝再試過或者要靠提示，自己識＝考過三次、連續兩次自己答啱。</p>' +
+      (wordRows ? '<table><tr><th>字</th><th>玩嗰陣認啱</th><th>再試</th><th>閘門狀態</th></tr>' + wordRows + '</table>' : '') +
       clock.restHTML(rest) +
       '<h2 style="margin-top:16px">最近幾關</h2>' +
-      (rows ? '<table><tr><th>時間</th><th>關卡</th><th>星</th><th>上錯車</th><th>揀錯層</th><th>撳錯 / 漏撳鐘</th></tr>' + rows + '</table>'
+      (rows ? '<table><tr><th>時間</th><th>關卡</th><th>星</th><th>上車再試</th><th>揀層再試</th><th>撳鐘再試 / 漏咗</th></tr>' + rows + '</table>'
         : '<p>未有記錄，玩完一關就會有。</p>') +
       clock.historyHTML() + '<button id="parentClose">關閉</button></div>';
     clock.wireHistory(panel);
@@ -2856,9 +3013,9 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
       if (blocked || !panel.hidden) { g.homeT = 0; homeId = null; }
       else if ((g.homeT += dt) >= g.homeHold) { g.homeT = 0; homeId = null; if (g.m.phase === 'title') location.href = '../'; else g.home(); flush(); }
     }
-    if (!blocked && panel.hidden) { g.update(dt); flush(); }
+    if (!blocked && panel.hidden) { g.update(dt, BusAudio.speaking()); flush(); }
     BusRender.draw(c, g);
-    parentBtn.tick(panel.hidden && !paused && !clock.blocked && !clock.dialogOpen && g.m.phase !== 'gate');
+    parentBtn.tick(panel.hidden && !paused && !clock.blocked && !clock.dialogOpen && g.m.phase !== 'gate' && g.m.phase !== 'depot');   // 車廠嗰版佢會壓住第 4 架車
     requestAnimationFrame(frame);
   }
 

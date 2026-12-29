@@ -23,15 +23,16 @@ section[hidden] { display: none !important; }   /* #choose / #arrive 自己有 d
 button { font: inherit; border: 0; padding: 0; background: none; cursor: pointer; }
 
 /* 返合集：同四款嘅家掣一樣要長按（0.8 秒，圓環 = 進度），小朋友喺遊戲入面按住左上角返地圖嘅習慣唔會一下彈走（review-1215b#4） */
-#back { position: absolute; left: 18px; top: 18px; z-index: 5; width: 72px; height: 72px; border-radius: 50%;
+#back { position: absolute; left: 14px; top: 12px; z-index: 5; width: var(--corner, 72px); height: var(--corner, 72px); border-radius: 50%;
   background: #5b6470; box-shadow: 0 4px 0 rgba(0,0,0,.15); touch-action: none; -webkit-touch-callout: none; }
 #back svg { width: 100%; height: 100%; display: block; overflow: visible; }
 #backRing { fill: none; stroke: #ff7a1a; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 182.2; stroke-dashoffset: 182.2;
   transform: rotate(-90deg); transform-origin: 50% 50%; }
 #back.holding #backRing { stroke-dashoffset: 0; transition: stroke-dashoffset .8s linear; }
-#say { position: absolute; right: 22px; top: 18px; z-index: 5; width: 72px; height: 72px; border-radius: 50%;
-  background: #5b6470; box-shadow: 0 4px 0 rgba(0,0,0,.15); }
-#say svg { width: 44px; height: 44px; }
+/* 重聽 = 知識閘嗰個聲波氣泡（同一組色）；灰喇叭喺四款係靜音，唔好兩個意思（review-1216） */
+#say { position: absolute; right: 14px; top: 12px; z-index: 5; width: var(--corner, 72px); height: var(--corner, 72px); }
+#say svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 4px 0 rgba(0,0,0,.15)); }
+#say:active { transform: scale(.94); }
 
 /* 揀目的地：三張大圖 */
 #choose { background: #fff6dc; display: flex; align-items: center; justify-content: center; gap: 48px; }
@@ -58,7 +59,7 @@ button { font: inherit; border: 0; padding: 0; background: none; cursor: pointer
 .node.nudge { animation: nudge .5s ease-in-out 2; }
 .node.go { transform: scale(1.15); transition: transform .2s; }
 .node.home, .node.goal { cursor: default; }
-.node.goal { width: 190px; height: 190px; margin: -95px 0 0 -95px; border-color: #f08a24; }
+.node.goal { width: 190px; height: 190px; margin: -95px 0 0 -95px; }   /* 橙環只俾「下一段」 */
 #bear { position: absolute; width: 92px; height: 92px; border-radius: 50%; border: 5px solid #fff; background: #ffe9c7;
   box-shadow: 0 6px 0 rgba(0,0,0,.18); transition: left .8s ease, top .8s ease; pointer-events: none; z-index: 3;
   animation: bob 1.6s ease-in-out infinite; }
@@ -108,7 +109,7 @@ body.portrait #rotate { display: flex; }
 <body>
 <div id="stage">
 <button id="back" type="button" aria-label="返遊戲合集（長按）" title="長按返遊戲合集"><svg viewBox="0 0 64 64" aria-hidden="true"><circle id="backRing" cx="32" cy="32" r="29"/><path d="M32 16l16 14H16z" fill="#fff"/><rect x="21" y="30" width="22" height="16" fill="#fff"/></svg></button>
-<button id="say" type="button" aria-label="再聽一次"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 18h8l11-9v30l-11-9H8z" fill="#fff"/><path d="M32 16a11 11 0 010 16M36 11a17 17 0 010 26" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg></button>
+<button id="say" type="button" aria-label="再聽一次"><svg viewBox="0 0 72 72" aria-hidden="true"><path d="M16 5h40a13 13 0 0113 13v22a13 13 0 01-13 13H32L15 67l2-14h-1A13 13 0 013 40V18A13 13 0 0116 5z" fill="#eef6ff" stroke="#8ab4e8" stroke-width="4" stroke-linejoin="round"/><path d="M27 22.5a9 9 0 010 13M36 17a17 17 0 010 24M45 11.5a25 25 0 010 35" fill="none" stroke="#3a7bd5" stroke-width="5" stroke-linecap="round"/></svg></button>
 <section id="choose" hidden>
 <button class="dest" type="button" data-dest="park" aria-label="公園"><img data-img="park" alt=""></button>
 <button class="dest" type="button" data-dest="beach" aria-label="海灘"><img data-img="beach" alt=""></button>
@@ -278,6 +279,7 @@ window.ASSETS = {"img":{"beach":"data:image/jpeg;base64,/9j//gAQTGF2YzYxLjE5LjEw
     // 地鐵家長記錄用：全港鐵最近幾程（新嘅喺前）
     netTrips(n) {
       const out = [];
+      this.reloadLog();
       this.history(SESS_KEEP + 1).forEach(s => {
         for (let i = s.items.length - 1; i >= 0; i--) {
           const x = s.items[i];
@@ -286,18 +288,36 @@ window.ASSETS = {"img":{"beach":"data:image/jpeg;base64,/9j//gAQTGF2YzYxLjE5LjEw
       });
       return out.slice(0, n || 5);
     }
-    // 觀塘線搭客最近幾程：每位乘客個站停成點（first = 嗰程第一位）
+    // 觀塘線搭客每一程（新嘅喺前）：睇停錯有冇愈嚟愈少，所以逐程計數，唔係淨係得總數。
+    // near（下一站就到）停啱都唔證明認得個站名：照列站名，唔入 self / of
     stopTrips(n) {
       const out = [];
+      this.reloadLog();
       this.history(SESS_KEEP + 1).reverse().forEach(s => {
         let cur = null;
         s.items.forEach(x => {
           if (x.kind !== 'stop' || !x.answer) return;
-          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [] }; out.push(cur); }
-          cur.stops.push(x.answer + ' ' + stopHow(x));
+          if (!cur || x.first) { cur = { ts: x.ts, line: x.level || '', stops: [], self: 0, of: 0, wrong: 0, passed: 0 }; out.push(cur); }
+          cur.stops.push(x.answer + (x.near ? '（下一站就到，唔計）' : ''));
+          if (x.near) return;
+          cur.of++;
+          if (x.self) cur.self++;
+          if (x.passed) cur.passed++;
+          cur.wrong += Math.max(0, (x.taps || 1) - 1);
         });
       });
-      return out.reverse().slice(0, n || 5);
+      return out.reverse().slice(0, n || SESS_KEEP);
+    }
+    // 結論一句：最近 5 程同再之前比。兩邊都要計到 4 位乘客先講有冇進步，太少就淨係報數
+    stopTrend(trips) {
+      const sum = a => a.reduce((r, t) => ({ self: r.self + t.self, of: r.of + t.of }), { self: 0, of: 0 });
+      const now = sum(trips.slice(0, 5)), old = sum(trips.slice(5));
+      if (!now.of) return '';
+      const text = '最近 ' + Math.min(5, trips.length) + ' 程，' + now.of + ' 位乘客有 ' + now.self + ' 位第一次就停啱';
+      if (!old.of) return text + '。';
+      const d = now.self / now.of - old.self / old.of;
+      return text + '；再之前 ' + old.of + ' 位有 ' + old.self + ' 位' +
+        (now.of < 4 || old.of < 4 ? '。' : d >= 0.15 ? '，認得多咗。' : d <= -0.15 ? '，近排生疏咗，可以陪佢讀多次站牌。' : '，差唔多。');
     }
     // 複製記錄：纯文字，家长可以贴去 WhatsApp / 记事本；一关一行
     historyText(n) {
@@ -427,7 +447,7 @@ window.ASSETS = {"img":{"beach":"data:image/jpeg;base64,/9j//gAQTGF2YzYxLjE5LjEw
     .kt-layer[hidden]{display:none}.kt-card{width:min(520px,94vw);max-height:90vh;overflow:auto;box-sizing:border-box;background:#fffdf7;border-radius:24px;padding:24px;text-align:center;box-shadow:0 16px 60px rgba(0,0,0,.28)}
     .kt-card h1,.kt-card h2{margin:0 0 10px;line-height:1.25}.kt-card p{margin:8px 0 16px;color:#5b6470;line-height:1.55}.kt-done-icon{font-size:54px;line-height:1.2}.kt-remaining{font-size:24px;font-weight:800;color:#164e63}
     .kt-options{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;border:0;padding:0;margin:14px 0 18px}.kt-options legend{width:100%;margin-bottom:8px;font-weight:700;color:#46505d}.kt-options label{display:block;cursor:pointer}.kt-options input{position:absolute;opacity:0;pointer-events:none}.kt-options span{display:block;padding:9px 13px;border:2px solid #d8dee5;border-radius:12px;background:#fff;font-weight:700}.kt-options input:checked+span{border-color:#087f8c;background:#e3f5f6;color:#075e68}.kt-options input:focus-visible+span{outline:3px solid #f0a51a;outline-offset:2px}
-    .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
+    .kt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.kt-actions button,.kt-parent-open{min-height:44px;border:0;border-radius:12px;padding:10px 18px;background:#66717e;color:#fff;font:700 16px/1.3 -apple-system,BlinkMacSystemFont,"PingFang HK","Noto Sans TC",sans-serif;cursor:pointer;touch-action:manipulation}.kt-actions button.kt-primary{background:#087f8c}.kt-actions button:disabled{opacity:.45}.kt-hold-hint{font-size:13px!important;margin-bottom:0!important}.kt-parent-open{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 8px;border-radius:999px;background:rgba(255,255,255,.16);color:#e8edf3;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.kt-parent-open svg{width:28px;height:28px;flex:none}.kt-parent-open .kt-ring{fill:none;stroke:#ff7a1a;stroke-width:5;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}.kt-parent-open .kt-ring-bg{fill:none;stroke:rgba(255,255,255,.35);stroke-width:5}.kt-done-img{display:block;width:150px;height:150px;margin:0 auto 8px;border-radius:50%;box-sizing:border-box;border:6px solid #1fae4b}.kt-sum{margin:4px 0 0;padding:10px 14px;border-radius:14px;background:#f1ede2;text-align:left;font-size:14px;line-height:1.6;color:#3d4654}.kt-sum[hidden]{display:none}.kt-sum b{color:#273241}
     .kt-rest{margin:2px 0 14px;font-size:14px;color:#5b6470}.kt-rest summary{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-weight:700;cursor:pointer}.kt-rest summary::before{content:"＋";margin-right:6px}.kt-rest[open] summary::before{content:"－"}.kt-rest summary::-webkit-details-marker{display:none}.kt-rest p{margin:0 0 8px;line-height:1.6}
     /* 畫布 16:9：視窗唔高過 16:9（手機打橫）上下冇黑邊，胶囊一定落喺畫面入面，冇一個位五款每一版都吉。
        所以平時喺頂部正中，嗰度有嘢睇或者有嘢撳嗰版就由各款 shell 喺 body 加 class 搬走：kt-bottom 底部正中、kt-left 左上角、kt-side 左邊中間。
@@ -487,7 +507,8 @@ window.ASSETS = {"img":{"beach":"data:image/jpeg;base64,/9j//gAQTGF2YzYxLjE5LjEw
     let dialogOpen = false, lastTimeText = '', wasBlocked = model.blocked;
 
     // 「今輪」小结：玩过边几关、闸门自己认到 / 教过嘅字（家长睇；孩子睇插画就够）
-    function renderSummary() {
+    // live：玩緊嗰陣到鐘。重開一版一早到咗鐘嘅頁面唔知今輪玩過乜，冇記錄就唔好亂講「啱啱開始」
+    function renderSummary(live) {
       model.reloadLog();
       model.archiveIfStale();          // 页面一直开住、隔咗两个钟先再玩：上一次嘅唔好当今輪
       const items = model.roundItems();
@@ -506,6 +527,10 @@ window.ASSETS = {"img":{"beach":"data:image/jpeg;base64,/9j//gAQTGF2YzYxLjE5LjEw
       if (stops) lines.push(['地鐵', '停咗 ' + stops + ' 個站，去到' + rail[rail.length - 1].at]);
       if (s.length) lines.push(['自己認到', s.join('、')]);
       if (t.length) lines.push(['教過', t.join('、')]);
+      // 觀塘線「下一站就到」嘅乘客兩邊都唔算，但真係送到咗：唔寫就好似乜都冇做過
+      const sent = uniq(items.filter(x => x.kind === 'stop' && x.near && x.answer).map(x => String(x.answer))).filter(v => s.indexOf(v) < 0 && t.indexOf(v) < 0);
+      if (sent.length) lines.push(['仲送咗乘客去', sent.join('、')]);
+      if (!lines.length && live) lines.push(['今輪', '啱啱開始，未玩完一關']);
       sumBox.textContent = '';
       lines.forEach((ln, i) => {
         if (i) sumBox.appendChild(document.createElement('br'));
@@ -531,7 +556,7 @@ window.ASSETS = {"img":{"beach":"data:image/jpeg;base64,/9j//gAQTGF2YzYxLjE5LjEw
     function tick(active, midLevel) {
       model.tick(!!active && !dialogOpen && !document.hidden && !model.blocked, !!midLevel);
       if (model.blocked && !wasBlocked) {
-        renderSummary();
+        renderSummary(true);
         // 只喺「玩紧玩紧到钟」嗰下通知一次；重开页面时本来已经到钟就唔讲
         if (settings.onTimeUp) settings.onTimeUp();
       }
@@ -832,7 +857,7 @@ if (typeof module !== 'undefined') module.exports = TripModel;
     show();
     say('trip_' + s.dest, 'trip_cross');
   }));
-  // 地圖：只有「下一段」嗰個掣入得去；撳其他嘅搖一搖，指返正確嗰個
+  // 地圖：只有「下一段」嗰個掣入得去；撳其他嘅就下一段搖一搖、再講一次而家去邊
   document.querySelectorAll('.node').forEach(el => el.addEventListener('click', () => {
     // 未出發（第一段都未入）撳屋企：返去重新揀今日去邊（review-1215b#12；出咗門就唔改得，免得半路換目的地）
     if (el.id === 'home' && s.leg === 0) {
@@ -848,6 +873,7 @@ if (typeof module !== 'undefined') module.exports = TripModel;
     }
     const nx = document.querySelector('.node.next');
     if (nx) { nx.classList.remove('nudge'); void nx.offsetWidth; nx.classList.add('nudge'); }
+    say(voiceFor('map'));
   }));
   $('again').addEventListener('click', () => { T.reset(s); T.save(store, s, now()); say(voiceFor(show())); });
   $('say').addEventListener('click', () => say(voiceFor(T.screen(s))));
@@ -869,6 +895,7 @@ if (typeof module !== 'undefined') module.exports = TripModel;
   function fit() {
     document.body.classList.toggle('portrait', innerHeight > innerWidth);
     const k = Math.min(innerWidth / 1280, innerHeight / 720);
+    $('stage').style.setProperty('--corner', Math.max(72, Math.ceil(48 / k)) + 'px');   // 手機縮細咗，角落兩個掣都要夠 48 點
     $('stage').style.transform = `translate(-50%, -50%) scale(${k})`;
     show();
   }
