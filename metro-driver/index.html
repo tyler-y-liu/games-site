@@ -634,7 +634,7 @@ const MetroModel = (() => {
       else if (m.phase === 'settle') {
         m.pos += (target - m.pos) * Math.min(1, dt * 8);
         if (Math.abs(m.pos - target) < 1) { m.pos = target; m.phase = 'arrived'; m.idle = 0; emit('sfx', 'ding'); emit('voice', 'open'); sayFact(); }
-      } else if (m.phase === 'arrived' || m.phase === 'ready' || m.phase === 'map') {
+      } else if (m.phase === 'arrived' || m.phase === 'ready' || m.phase === 'map' || m.phase === 'finale') {
         m.idle += dt;
       } else if (m.phase === 'opening') {
         m.door = Math.min(1, m.door + dt / 0.8);
@@ -1752,7 +1752,7 @@ const MetroRender = (() => {
       return;
     }
     lineMap(c, m);
-    round(c, MAPBTN, '#1f9d8f', false, mapIcon);
+    if (m.idle > 2.5) round(c, MAPBTN, '#1f9d8f', false, mapIcon);     // 撳得先畫出嚟
   }
 
   // ── 全港鐵大地圖 ───────────────────────────────────────────────────────
@@ -2682,11 +2682,12 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     }
     if (m.phase === 'map') {                       // 大地圖：點邊個站就由邊個站出發；屋仔返選線頁（冇嘢會唔見，唔使長按）
       if (hit(p, MetroRender.HOME)) return m.toSelect();
-      const k = MetroMap.near(p.x, p.y);
+      const k = m.idle > 0.6 && MetroMap.near(p.x, p.y);     // 地圖啱啱彈出嚟：上一下連環撳唔好即刻變咗揀站
       if (k) { MetroAudio.sfx('pop'); m.startAt(k); }
       return;
     }
-    if (m.phase === 'finale' && !m.trip && !m.ride && hit(p, MetroRender.MAPBTN)) return m.toMap();
+    // 啱到總站嗰陣，細路多數仲喺度拍緊右下角粒掣：地圖掣就喺同一個位，等佢睇完慶祝先撳得
+    if (m.phase === 'finale' && !m.trip && !m.ride && hit(p, MetroRender.MAPBTN)) return void (m.idle > 2.5 && (MetroAudio.cut(), m.toMap()));
     if (hit(p, MetroRender.HOME)) { homeId = e.pointerId; ui.homeT = 0.001; return; }
     const D = MetroRender.DEST;
     if (m.dest && p.x >= D.x && p.x <= D.x + D.w && p.y >= D.y && p.y <= D.y + D.h) return m.tapDest();   // 重聽小熊想去邊
