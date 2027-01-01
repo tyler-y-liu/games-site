@@ -1520,6 +1520,25 @@ const MetroAudio = (() => {
 
 </script>
 <script>
+// 動畫用嘅小工具：淨係畫面用，唔掂遊戲規則。全部跟 m.time 行，暫停就一齊停。
+const MetroAnim = (() => {
+  const clamp = u => (u < 0 ? 0 : u > 1 ? 1 : u);
+  const out = u => 1 - Math.pow(1 - clamp(u), 3);                                   // 快入慢停
+  const inOut = u => { u = clamp(u); return u * u * (3 - 2 * u); };                 // 慢起步、慢停
+  const back = u => { u = clamp(u) - 1; return 1 + 2.7 * u * u * u + 1.7 * u * u; };      // 衝過少少再彈返
+  const arc = u => Math.sin(clamp(u) * Math.PI);                                    // 一下拋物線
+  let time = 0, memo = {};
+  // 每格開頭叫一次。時間倒返轉頭（開咗新一局）就忘記晒之前嘅嘢
+  const tick = t => { if (t < time) memo = {}; time = t; };
+  // 呢樣嘢變成而家咁有幾耐（秒）。第一次見到當已經好耐：開局唔好成版嘢一齊彈出嚟
+  const since = (key, val) => { const r = memo[key]; if (!r) { memo[key] = { v: val, t: -1e9 }; return 1e9; } if (r.v !== val) { r.v = val; r.t = time; } return time - r.t; };
+  const seed = id => { let h = 7; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997; return h / 997; };
+  return { clamp, out, inOut, back, arc, tick, since, seed, now: () => time };
+})();
+if (typeof module !== 'undefined') module.exports = MetroAnim;
+
+</script>
+<script>
 'use strict';
 // 列車。10 條線嘅車頭照真車嘅樣（2026-12-30 對住 Wikimedia Commons 嘅相畫）：港島線方面、將軍澳線斜面、觀塘線圓面、
 // 荃灣線新車、東涌線灰面、東鐵線長鼻、南港島線圓角、屯馬線蛋形大窗。真車嘅紅色「笑口」換成條線嘅色，唔識字都認得。
@@ -1679,9 +1698,9 @@ const MetroTrain = ({ rr, tone, grad, gradX, star, EDGE, FONT }) => {
   const put = (c, im, dx) => c.drawImage(im, BOX.x + (dx || 0), BOX.y, BOX.w, BOX.h);
 
   // 車底：轉向架、車轆、設備箱。roll = 行咗幾遠，車轆跟住轉
-  function under(c, cars, roll) {
+  function under(c, cars, roll, slack) {
     for (let k = cars - 1; k >= 0; k--) {
-      const o = -k * CAR;
+      const o = -k * CAR - k * (slack || 0);
       c.fillStyle = 'rgba(48,54,98,.22)'; rr(c, o - HALF + 4, RAIL - 2, HALF * 2 + 2, 11, 5); c.fill();
       c.fillStyle = '#4a5474'; rr(c, o - HALF + 14, SILL - 14, HALF * 2 - 28, 16, 5); c.fill();
       c.fillStyle = '#5d6888'; [[-150, 96], [-30, 60], [56, 104]].forEach(([x, w]) => { rr(c, o + x, SILL - 6, w, 14, 4); c.fill(); });
@@ -1717,8 +1736,9 @@ const MetroTrain = ({ rr, tone, grad, gradX, star, EDGE, FONT }) => {
   function draw(c, ln, o) {
     const L = layers(c, ln), cars = o.cars || 1, open = (o.door || 0) * 30;
     if (o.panto != null) panto(c, PANTO, o.panto);
-    under(c, cars, o.roll || 0);
-    for (let k = cars - 1; k > 0; k--) { put(c, L.inT, -k * CAR); if (k === 1 && o.rear) { c.save(); c.translate(-CAR, 0); o.rear(c); c.restore(); } put(c, L.outT, -k * CAR); DOORS.forEach(d => { const x = d - k * CAR; c.drawImage(L.left, x - 45 - open, 286, 45, 170); c.drawImage(L.right, x + open, 286, 45, 170); }); }
+    const gap = CAR + (o.slack || 0);      // 尾卡遲少少先跟：開車拉開少少、煞車逼埋少少
+    under(c, cars, o.roll || 0, o.slack);
+    for (let k = cars - 1; k > 0; k--) { put(c, L.inT, -k * gap); if (k === 1 && o.rear) { c.save(); c.translate(-gap, 0); o.rear(c); c.restore(); } put(c, L.outT, -k * gap); DOORS.forEach(d => { const x = d - k * gap; c.drawImage(L.left, x - 45 - open, 286, 45, 170); c.drawImage(L.right, x + open, 286, 45, 170); }); }
     put(c, L.inF);
     if (o.riders) { c.save(); c.beginPath(); c.rect(-HALF, 284, HALF * 2 + 20, SILL - 284); c.clip(); o.riders(c); c.restore(); }
     put(c, L.outF);
@@ -1732,7 +1752,7 @@ const MetroTrain = ({ rr, tone, grad, gradX, star, EDGE, FONT }) => {
       c.fillStyle = o.blink ? '#ff9b2e' : '#8d97b0'; c.beginPath(); c.arc(d, 279, 4.5, 0, 7); c.fill();
     });
   }
-  return { draw, straps, LAMP, WIRE, PANTO, TOP, RAIL };
+  return { draw, straps, LAMP, WIRE, PANTO, TOP, RAIL, SILL, CAR };
 };
 
 </script>
@@ -2218,12 +2238,23 @@ const MetroRender = (() => {
     c.beginPath(); c.arc(x, y, r, 0, 7);
     c.lineWidth = Math.max(3, r * 0.1); c.strokeStyle = ring || '#fff'; c.stroke();
   }
-  // 成隻企喺度：腳底喺 y + 94；step = 行到第幾步（0 = 企定）
-  function passenger(c, id, x, y, scale, step) {
-    const foot = y + 94 * scale, bob = Math.abs(Math.sin(step * 9)) * 8 * scale;
-    c.fillStyle = 'rgba(48,54,98,.18)';
-    c.beginPath(); c.ellipse(x, foot - 2, 44 * scale, 9 * scale, 0, 0, 7); c.fill();
-    c.save(); c.translate(x, foot - bob); c.rotate(Math.sin(step * 9) * 0.07); sprite(c, id, 0, 0, 160 * scale, 128 * scale); c.restore();
+  const { clamp, out, inOut, back, arc, since, seed } = MetroAnim;
+  // 成隻企喺度：腳底喺 y + 94；step = 行到第幾步（0 = 企定）。pose：{ hop 離地幾多 0–1, press 壓扁幾多, tilt 側頭, key 同款有幾隻時分開節拍 }
+  // 企定會呼吸、間中跳一跳望一望；行路每步落地都微微壓扁再彈起
+  function passenger(c, id, x, y, scale, step, pose) {
+    const o = pose || {}, foot = y + 94 * scale, ph = seed(id) * 6.3 + (o.key || 0) * 1.7, T = MetroAnim.now(), walk = Math.abs(step) > 0.1;
+    let up = (o.hop || 0) * 60, tilt = o.tilt || 0, press = o.press || 0;
+    if (walk) { const s = Math.abs(Math.sin(step * 9)); up += s * 11; tilt += Math.sin(step * 9) * 0.085; press += Math.pow(1 - s, 4) * 0.09; }
+    else {
+      tilt += step; press += Math.sin(T * 2.3 + ph) * 0.014;
+      const u = (T + ph * 1.3) % 6.5;                                               // 每六秒幾：跳一跳，跟住側側頭
+      if (u < 0.5 && !o.still) { up += arc(u / 0.5) * 15; press -= arc(u / 0.5) * 0.03; } else if (u < 0.75 && !o.still) press += arc((u - 0.5) / 0.25) * 0.06;
+      else if (u > 3 && u < 4.4) tilt += arc((u - 3) / 1.4) * 0.07 * (ph % 1 > 0.5 ? 1 : -1);
+    }
+    const sh = Math.max(0.45, 1 - up / 150);
+    c.fillStyle = `rgba(48,54,98,${(0.18 * sh).toFixed(3)})`;
+    c.beginPath(); c.ellipse(x, foot - 2, 44 * scale * sh, 9 * scale * sh, 0, 0, 7); c.fill();
+    c.save(); c.translate(x, foot - up * scale); c.rotate(tilt); c.scale(1 + press * 0.8, 1 - press); sprite(c, id, 0, 0, 160 * scale, 128 * scale); c.restore();
   }
 
   // 遠景：一張闊圖，隔張左右反轉咁接落去，行幾遠都冇接口。base = 圖底，h = 圖高，k = 走得幾慢
@@ -2241,6 +2272,24 @@ const MetroRender = (() => {
   function rider(c, id, x, y, r) {
     const im = pic(id), h = HEAD[id], k = im && r / (h[2] * im.naturalWidth);
     if (im) c.drawImage(im, x - h[0] * im.naturalWidth * k, y - h[1] * im.naturalHeight * k, im.naturalWidth * k, im.naturalHeight * k);
+  }
+  // 會郁嘅樹同草叢：平時輕輕搖，架車掠過就俾風吹到向後彎
+  let wind = 0;
+  function plant(c, id, x, y, h, n) {
+    const T = MetroAnim.now(), k = Math.sin(T * 1.3 + n * 1.9) * 0.022 + wind * (0.05 + Math.sin(T * 8 + n * 2.3) * 0.022);
+    c.save(); c.transform(1, 0, k, 1, x, y); sprite(c, id, 0, 0, h); c.restore();
+  }
+  // 一群雀仔拍住翼飛過
+  function birds(c, m, col) {
+    const T = m.time, x0 = ((T * 38 - m.pos * 0.06) % 1900 + 1900) % 1900 - 250, y0 = 138 + Math.sin(T * 0.5) * 16;
+    c.strokeStyle = col; c.lineWidth = 3.4; c.lineCap = 'round'; c.beginPath();
+    for (let i = 0; i < 5; i++) { const x = x0 - Math.ceil(i / 2) * 34, y = y0 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 15, f = Math.sin(T * 9 + i * 0.9) * 8; c.moveTo(x - 13, y - f); c.quadraticCurveTo(x - 5, y - 4, x, y); c.quadraticCurveTo(x + 5, y - 4, x + 13, y - f); }
+    c.stroke(); c.lineCap = 'butt';
+  }
+  // 行得快，路邊啲葉俾風捲起
+  function leaves(c, m) {
+    if (wind < 0.25) return;
+    for (let i = 0; i < 9; i++) { const x = ((rand(i) * 1500 - m.pos * 1.25 - m.time * 30) % 1500 + 1500) % 1500 - 100, y = 560 + rand(i + 7) * 130 + Math.sin(m.time * 3 + i * 2) * 16; c.save(); c.translate(x, y); c.rotate(m.time * (3 + rand(i) * 3) + i); c.scale(1, 0.4 + 0.5 * Math.abs(Math.sin(m.time * 5 + i))); c.globalAlpha = Math.min(1, (wind - 0.25) * 3); c.fillStyle = ['#e9a93c', '#8cc256', '#d9784a'][i % 3]; c.beginPath(); c.ellipse(0, 0, 9, 5, 0, 0, 7); c.fill(); c.restore(); }
   }
   function row(pos, k, gap, fn) { const o = pos * k - CX; for (let i = Math.floor((o - 260) / gap); i * gap - o < W + 260; i++) fn(i, i * gap - o); }
   function piers(c, pos, col) {
@@ -2284,11 +2333,11 @@ const MetroRender = (() => {
   const SCENE = {
     day(c, m) {
       c.fillStyle = grad(c, 0, FLOOR, '#7cc7f5', '#dff3fb'); c.fillRect(0, 0, W, FLOOR + 40);
-      skyline(c, 'bg_day', m.pos, 0.1, FLOOR + 36, 560);
+      skyline(c, 'bg_day', m.pos, 0.1, FLOOR + 36, 560); birds(c, m, 'rgba(70,88,130,.75)');
       ground(c, '#a9d67f', '#8cc96f', '#6cb163');
-      row(m.pos, 0.7, 150, (i, x) => sprite(c, 'bush', x + rand(i) * 40, 566 + rand(i + 4) * 14, 52));
+      row(m.pos, 0.7, 150, (i, x) => plant(c, 'bush', x + rand(i) * 40, 566 + rand(i + 4) * 14, 52, i));
       c.fillStyle = '#f0dfb6'; c.fillRect(0, 640, W, 34); c.fillStyle = '#dcc792'; c.fillRect(0, 670, W, 5);      // 行人路
-      row(m.pos, 1, 260, (i, x) => sprite(c, i % 3 ? 'tree' : 'tree2', x + 130, 656 + rand(i + 9) * 8, 168));
+      row(m.pos, 1, 260, (i, x) => plant(c, i % 3 ? 'tree' : 'tree2', x + 130, 656 + rand(i + 9) * 8, 168, i)); leaves(c, m);
       piers(c, m.pos, '#c3c9d6'); deck(c, '#b4bccd', '#8f99b0');
     },
     night(c, m) {
@@ -2299,9 +2348,9 @@ const MetroRender = (() => {
       c.fillStyle = 'rgba(230,205,140,.5)'; [[-12, -8, 8], [10, 10, 6], [6, -16, 4]].forEach(([dx, dy, r]) => { c.beginPath(); c.arc(1010 + dx, 140 + dy, r, 0, 7); c.fill(); });
       for (let i = 0; i < 16; i++) { c.fillStyle = `rgba(255,248,220,${(0.25 + 0.65 * Math.abs(Math.sin(m.time * 1.3 + i))).toFixed(2)})`; c.beginPath(); c.arc(rand(i) * W, 84 + rand(i + 50) * 90, 2.4, 0, 7); c.fill(); }
       ground(c, '#5b8f72', '#4f8268', '#436f5e');
-      row(m.pos, 0.7, 150, (i, x) => sprite(c, 'bush', x + rand(i) * 40, 566 + rand(i + 4) * 14, 52));
+      row(m.pos, 0.7, 150, (i, x) => plant(c, 'bush', x + rand(i) * 40, 566 + rand(i + 4) * 14, 52, i));
       c.fillStyle = '#b9a88c'; c.fillRect(0, 640, W, 34);
-      row(m.pos, 1, 260, (i, x) => i % 2 && sprite(c, i % 3 ? 'tree' : 'tree2', x + 130, 656, 160));
+      row(m.pos, 1, 260, (i, x) => i % 2 && plant(c, i % 3 ? 'tree' : 'tree2', x + 130, 656, 160, i));
       c.fillStyle = 'rgba(28,32,92,.6)'; c.fillRect(0, FLOOR + 20, W, H);
       row(m.pos, 1, 260, (i, x) => {                            // 街灯
         if (i % 2) return;
@@ -2314,7 +2363,7 @@ const MetroRender = (() => {
     sea(c, m) {
       c.fillStyle = grad(c, 0, FLOOR, '#ffc48f', '#ffe9c4'); c.fillRect(0, 0, W, FLOOR + 40);
       c.fillStyle = '#7cc3c4'; c.fillRect(0, FLOOR + 40, W, H - FLOOR - 40);      // 海面打底：下面嗰層係半透明，唔打底會見到上一格
-      skyline(c, 'bg_sea', m.pos, 0.08, FLOOR + 60, 560);
+      skyline(c, 'bg_sea', m.pos, 0.08, FLOOR + 60, 560); birds(c, m, 'rgba(255,255,255,.95)');
       c.fillStyle = grad(c, FLOOR + 10, H, 'rgba(66,170,178,0)', '#3fa6b4', '#2f8ea6'); c.fillRect(0, FLOOR + 10, W, H);
       waves(c, m, 505, 26, 'rgba(255,255,255,.42)');
       [['junk', 118], ['ferry', 78], ['junk', 100]].forEach(([id, h], i) => {
@@ -2334,10 +2383,10 @@ const MetroRender = (() => {
     // 東鐵線：新界的山同村屋，遠處有獅子山
     hills(c, m) {
       c.fillStyle = grad(c, 0, FLOOR, '#6fc0f3', '#dcf2fa'); c.fillRect(0, 0, W, FLOOR + 40);
-      skyline(c, 'bg_hills', m.pos, 0.1, FLOOR + 36, 560);
+      skyline(c, 'bg_hills', m.pos, 0.1, FLOOR + 36, 560); birds(c, m, 'rgba(62,92,92,.75)');
       ground(c, '#b2d97c', '#93cb6c', '#74b560');
-      row(m.pos, 0.7, 170, (i, x) => sprite(c, 'bush', x + rand(i) * 50, 560 + rand(i + 4) * 16, 48));
-      row(m.pos, 1, 230, (i, x) => { const q = ((i % 4) + 4) % 4; sprite(c, ['house', 'tree', 'tree2', 'tree'][q], x + 115, 664 + rand(i + 3) * 10, q ? 150 : 138); });
+      row(m.pos, 0.7, 170, (i, x) => plant(c, 'bush', x + rand(i) * 50, 560 + rand(i + 4) * 16, 48, i));
+      row(m.pos, 1, 230, (i, x) => { const q = ((i % 4) + 4) % 4; if (q) plant(c, ['tree', 'tree2', 'tree'][q - 1], x + 115, 664 + rand(i + 3) * 10, 150, i); else sprite(c, 'house', x + 115, 664 + rand(i + 3) * 10, 138); }); leaves(c, m);
       c.fillStyle = '#fbf3e2'; row(m.pos, 1, 64, (i, x) => { rr(c, x, 676, 11, 44, 5); c.fill(); });      // 路邊欄杆
       c.fillRect(0, 688, W, 7); c.fillRect(0, 704, W, 7);
       deck(c, '#bcc2cc', '#969eae');
@@ -2522,6 +2571,13 @@ const MetroRender = (() => {
     if (!got && m.wet && p.y < 245 && openSpans(m, 760 / SEG).some(([a, b]) => p.x > a && p.x < b)) got = { kind: 'sight', id: m.wet };
     return got;
   }
+  // 星星噴上去再跌返落嚟，邊飛邊轉
+  function burst(c, x, y, t, n) {
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (i / (n - 1) - 0.5) * 2.5, v = 300 + rand(i + 11) * 300, k = clamp((1.3 - t) / 0.5); if (!k) return;
+      c.save(); c.globalAlpha = k; c.translate(x + Math.cos(a) * v * t, y + Math.sin(a) * v * t + 460 * t * t); c.rotate(t * (4 + rand(i) * 6) * (i % 2 ? 1 : -1)); c.fillStyle = RAINBOW[i % 6]; star(c, 0, 0, 10 + rand(i + 3) * 10); c.restore();
+    }
+  }
   // 撳中嗰下：星星彈開；撳燈帶就喺下面彈個大站牌
   function pokeFx(c, m) {
     const k = m.poked;
@@ -2548,8 +2604,8 @@ const MetroRender = (() => {
     const f = m.full;
     if (!f) return;
     const ln = LINES.find(l => l.key === f.base), k = Math.min(1, f.t / 0.3) * Math.min(1, (6 - f.t) / 0.3), w = ln.name.length * 66 + 270;
-    confetti(c, m);
-    c.save(); c.translate(CX, 540); c.scale(k, k);
+    confetti(c, m); cannons(c, f.t);
+    c.save(); c.translate(CX, 540); { const q = k < 1 ? k : 1, e = f.t < 5.5 ? back(f.t / 0.5) : q; c.scale(e, e); }
     [-1, 1].forEach(d => { c.fillStyle = tone(ln.color, -0.3); c.beginPath(); c.moveTo(d * (w / 2 - 30), -34); c.lineTo(d * (w / 2 + 74), -34); c.lineTo(d * (w / 2 + 44), 22); c.lineTo(d * (w / 2 + 74), 78); c.lineTo(d * (w / 2 - 30), 78); c.closePath(); c.fill(); });   // 彩帶兩邊條尾
     shadow(c, -w / 2, -61, w, 122, 34);
     c.fillStyle = grad(c, -61, 61, tone(ln.color, 0.2), ln.color); rr(c, -w / 2, -61, w, 122, 34); c.fill(); c.lineWidth = 8; c.strokeStyle = PAPER; c.stroke();
@@ -2642,7 +2698,7 @@ const MetroRender = (() => {
       c.fillStyle = '#fffdf7'; rr(c, px - 62, 217, 124, 98, 10); c.fill();
       if (im) { c.save(); rr(c, px - 54, 225, 108, 82, 5); c.clip(); c.drawImage(im, im.naturalWidth * 0.3, 0, im.naturalHeight * 1.31, im.naturalHeight, px - 54, 225, 108, 82); c.restore(); }
     });
-    sprite(c, 'plant', x - 458, FLOOR + 2, 100); sprite(c, 'bench', x + 520, FLOOR + 2, 84, 150);      // 長櫈擺右邊：左邊嗰度係時鐘膠囊
+    plant(c, 'plant', x - 458, FLOOR + 2, 100, i); sprite(c, 'bench', x + 520, FLOOR + 2, 84, 150);      // 長櫈擺右邊：左邊嗰度係時鐘膠囊
     // 天花、光管
     c.fillStyle = grad(c, 0, 76, '#7a86a6', '#98a3bd'); c.fillRect(x - 800, 0, 1600, 74);
     c.fillStyle = '#5f6b8b'; c.fillRect(x - 800, 70, 1600, 6);
@@ -2658,7 +2714,8 @@ const MetroRender = (() => {
     c.font = `700 ${fs}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     const wTot = s.name.length * (fs + gap) - gap, pw = signWidth(s.name), jump = 1 + hop(m, 'sign', s.key) * 0.12;
     c.fillStyle = '#7a86a6'; [-1, 1].forEach(d => c.fillRect(x + d * (pw / 2 - 42) - 3, 72, 6, 22));
-    c.save(); c.translate(x, 142); c.scale(jump, jump); c.translate(-x, -142);
+    const gone = m.st === i && m.v === 0 ? since('halt', true) : 9, swing = Math.sin(gone * 8) * Math.exp(-gone * 1.7) * 0.022 + wind * Math.sin(m.time * 5) * 0.006;      // 架車停低帶起陣風，吊牌輕輕擺
+    c.save(); c.translate(x, 72); c.rotate(swing); c.translate(0, 70); c.scale(jump, jump); c.translate(-x, -142);
     card(c, x - pw / 2, 88, pw, 108, 24, pale(wall) ? '#8b96b0' : wall, 7);
     c.fillStyle = INK;
     [...s.name].forEach((ch, k) => c.fillText(ch, x - wTot / 2 + fs / 2 + k * (fs + gap), 146));
@@ -2667,7 +2724,7 @@ const MetroRender = (() => {
     const hint = m.st === i ? m.wordHint : null;
     if (hint) {
       const bs = 116, bx = x + pw / 2 + 26 + bs / 2, by = 142;
-      const sc = m.wordFlash > 0 ? 1 + Math.sin(m.wordFlash * 24) * 0.1 : 1 + Math.sin(m.time * 4) * 0.02;
+      const sc = back(since('hint', hint.ch + i) / 0.45) * (m.wordFlash > 0 ? 1 + Math.sin(m.wordFlash * 24) * 0.1 : 1 + Math.sin(m.time * 4) * 0.02);
       c.save(); c.translate(bx, by); c.scale(sc, sc);
       card(c, -bs / 2, -bs / 2, bs, bs, 28, '#ff9a3d', 8);
       if (m.wordFlash > 0) { c.fillStyle = '#fff0a8'; rr(c, -bs / 2 + 4, -bs / 2 + 4, bs - 8, bs - 8, 24); c.fill(); }
@@ -2700,7 +2757,8 @@ const MetroRender = (() => {
   function factCard(c, m, x, y, key) {
     const sz = 150, bob = Math.sin(m.time * 2.5) * 3;
     const big = 1 + hop(m, 'fact', key) * 0.2;
-    c.save(); c.translate(x, y + bob); c.scale(big, big);
+    const t = since('fact', key + m.st), turn = out(t / 0.55);      // 好似反牌咁轉出嚟
+    c.save(); c.translate(x, y + bob - arc(t / 0.55) * 26); c.rotate((1 - turn) * -0.25); c.scale(big * Math.max(0.02, Math.abs(Math.cos((1 - turn) * Math.PI * 1.5))), big);
     card(c, -sz / 2, -sz / 2, sz, sz, 24, '#ffbe55', 7);
     picBody(c, key, sz);
     // 角上一個小燈泡：「小知識」
@@ -2739,7 +2797,7 @@ const MetroRender = (() => {
 
   // 月台幕門：地底站成幅玻璃到頂，露天站半截閘門；同車門一齊開。停得準，兩邊啲門就啱啱對正
   function gates(c, m, i, x) {
-    const full = m.kindAt(i) !== 'open', top = full ? 222 : 388, open = m.st === i && Math.abs(m.pos - i * SEG) < 2 ? m.door : 0, col = m.lineDef().color, L = x - 760, R = x + 760;
+    const full = m.kindAt(i) !== 'open', top = full ? 222 : 388, open = m.st === i && Math.abs(m.pos - i * SEG) < 2 ? m.door : 0, slide = m.st === i && open ? doorAt(m, 0.18) : 0, col = m.lineDef().color, L = x - 760, R = x + 760;
     const doors = []; for (let k = -2; k <= 2; k++) DOORS.forEach(d => doors.push(x + d + k * 870)); const list = doors.filter(d => d > L + 70 && d < R - 70).sort((a, b) => a - b);
     let from = L; const pane = (a, b) => {
       if (b - a < 4) return;
@@ -2747,13 +2805,19 @@ const MetroRender = (() => {
       c.strokeStyle = 'rgba(255,255,255,.24)'; c.lineWidth = 7; c.beginPath(); for (let q = a + 46; q < b - 24; q += 190) { c.moveTo(q, top + 14); c.lineTo(q - 26, top + (full ? 90 : 46)); } c.stroke();
     };
     list.forEach(d => { pane(from, d - 62); from = d + 62; }); pane(from, R);
-    list.forEach(d => { [-1, 1].forEach(s => { const o = open * 54; c.fillStyle = 'rgba(206,234,245,.2)'; c.fillRect(s < 0 ? d - 60 - o : d + o, top, 60, FLOOR + 6 - top); c.strokeStyle = 'rgba(112,126,160,.75)'; c.lineWidth = 3; c.strokeRect(s < 0 ? d - 60 - o : d + o, top, 60, FLOOR + 6 - top); }); });
+    list.forEach(d => { [-1, 1].forEach(s => { const o = slide * 54; c.fillStyle = 'rgba(206,234,245,.2)'; c.fillRect(s < 0 ? d - 60 - o : d + o, top, 60, FLOOR + 6 - top); c.strokeStyle = 'rgba(112,126,160,.75)'; c.lineWidth = 3; c.strokeRect(s < 0 ? d - 60 - o : d + o, top, 60, FLOOR + 6 - top); }); });
     c.fillStyle = '#aeb8cc'; list.forEach(d => [-1, 1].forEach(s => c.fillRect(d + s * 65 - 4, top, 8, FLOOR + 6 - top)));
     if (full) { c.fillStyle = grad(c, top - 24, top + 4, '#eef1f7', '#c3cbdb'); c.fillRect(L, top - 24, 1520, 28); c.fillStyle = col; c.fillRect(L, top - 2, 1520, 6);
       list.forEach(d => { const lit = open > 0 && open < 1 && Math.sin(m.time * 18) > 0; c.fillStyle = lit ? '#ff8a2b' : open === 1 ? '#35b765' : '#8f9ab5'; rr(c, d - 16, top - 17, 32, 10, 5); c.fill(); });
     } else { c.fillStyle = '#c3cbdb'; c.fillRect(L, top - 5, 1520, 8); }
   }
 
+  // 車門開幾多：慢起步、慢停；門到咗底輕輕彈一下。幕門（lag）慢少少先跟
+  function doorAt(m, lag) {
+    const u = inOut((m.door * (1 + lag)) - (m.phase === 'closing' ? 0 : lag)), shut = since('shut' + lag, m.door === 0), full = since('full' + lag, m.door === 1);
+    if (m.door === 0) return arc(shut / 0.2) * 0.07;
+    return m.door === 1 ? 1 - arc(full / 0.22) * 0.05 : u;
+  }
   const TRAIN = MetroTrain({ rr, tone, grad, gradX, star, EDGE, FONT });
   // 列車本身喺 train.js；呢度淨係擺車上面嘅人、車頭燈、水撥
   function train(c, m) {
@@ -2770,17 +2834,27 @@ const MetroRender = (() => {
       g.addColorStop(0, 'rgba(255,240,170,.62)'); g.addColorStop(1, 'rgba(255,240,170,0)');
       c.fillStyle = g; c.beginPath(); c.moveTo(lx, ly - 8); c.lineTo(lx + 350, ly - 66); c.lineTo(lx + 350, FLOOR + 8); c.lineTo(lx, ly + 10); c.closePath(); c.fill();
     }
-    TRAIN.draw(c, ln, { cars: 2, door: m.door, roll: m.pos, panto: bump, dest: '往 ' + list[list.length - 1].name, blink: m.door > 0 && m.door < 1 && Math.sin(m.time * 18) > 0, riders: x => {
+    TRAIN.draw(c, ln, { cars: 2, slack: Math.max(-2, Math.min(4, m.lean * 3)), door: doorAt(m, 0), roll: m.pos, panto: bump, dest: '往 ' + list[list.length - 1].name, blink: m.door > 0 && m.door < 1 && Math.sin(m.time * 18) > 0, riders: x => {
       TRAIN.straps(x, m.lean, m.time, fast);     // 喺搭客後面，唔好遮住啲面
-      m.aboard.forEach(p => rider(x, p.id, SEATS[p.seat] - m.lean * 7, 346 + Math.sin(m.time * 3 + p.seat) * 2 - hop(m, 'animal', p.id) * 24, 33));
-      if (ln.base !== 'drl') sprite(x, 'driver', 358 - m.lean * 4, 450 - hop(m, 'driver', 'driver') * 18, 148);      // 迪士尼線真係冇車長
+      m.aboard.forEach(p => {                    // 坐低嗰下由下面彈上嚟；開車煞車個頭跟住擺，每個快慢唔同
+        const k = back(sat[p.seat] / 0.5), q = seed(p.id), look = Math.sin(m.time * (0.5 + q * 0.3) + q * 9);
+        x.save(); x.translate(SEATS[p.seat] - m.lean * (6 + q * 4), 380 + (1 - k) * 60 + bump * (0.6 + q));
+        x.rotate(-m.lean * (0.05 + q * 0.03) + look * look * look * 0.09);
+        rider(x, p.id, 0, -34 + Math.sin(m.time * 3 + p.seat) * 1.6 - hop(m, 'animal', p.id) * 24, 33); x.restore();
+      });
+      if (ln.base !== 'drl') {                   // 迪士尼線真係冇車長。開車嗰下點點頭，行緊跟住架車輕輕搖
+        const nod = arc(since('go', going) / 0.6) * (going ? 1 : 0);
+        x.save(); x.translate(358 - m.lean * 4, 450 + bump * 0.7); x.rotate(-m.lean * 0.035 + nod * 0.07); sprite(x, 'driver', 0, -hop(m, 'driver', 'driver') * 18 + nod * 5, 148 * (1 + Math.sin(m.time * 1.9) * 0.006)); x.restore();
+      }
     }, rear: m.rear && (x => Array.from({ length: Math.min(6, m.rear.n) }, (_, i) => rider(x, 'chick', [190, 222, 254, 340, 368, 286][i], 356 + Math.sin(m.time * 4 + i) * 3, 21))) });
     if (m.wet === 'rain') {                      // 水撥
       const a = Math.sin(m.time * 5) * 0.7 - Math.PI / 2;
       c.lineWidth = 5; c.lineCap = 'round'; c.strokeStyle = INK; c.beginPath(); c.moveTo(366, 384); c.lineTo(366 + Math.cos(a) * 70, 384 + Math.sin(a) * 70); c.stroke(); c.lineCap = 'butt';
     }
-    lamp(c, going);
+    sweep(c, m, dark);
+    lamp(c, going, clamp(since('go', going) / 0.5));
     c.restore();
+    rush(c, m);
     // 行得快：車頂同車頭前面有幾條風；受電弓間中「嚓」一下火花
     if (fast > 0.6) {
       c.lineCap = 'round'; c.lineWidth = 4; c.strokeStyle = `rgba(255,255,255,${(0.5 * (fast - 0.6) / 0.4).toFixed(3)})`; c.beginPath();
@@ -2799,18 +2873,47 @@ const MetroRender = (() => {
     for (let x = off; x < W + gap; x += gap) { c.moveTo(x, y - 34); c.quadraticCurveTo(x + gap / 2, y + 12, x + gap, y - 34); [0.25, 0.5, 0.75].forEach(k => { const d = y - 34 + 46 * 2 * k * (1 - k); c.moveTo(x + gap * k, d); c.lineTo(x + gap * k, y); }); }
     c.stroke(); c.restore();
   }
-  function lamp(c, on) {
+  // 光影掠過車身：隧道燈、街燈一條條光掃過；日頭就間中一道反光
+  function sweep(c, m, dark) {
+    const left = Math.abs(m.pos - Math.round(m.pos / SEG) * SEG); if (left < 700) return;      // 站入面燈光係定嘅
+    const day = !dark, gap = day ? 900 : 320, wide = day ? 46 : 90, x0 = -TRAIN.CAR - HALF, x1 = HALF - 118;
+    c.save(); c.beginPath(); c.rect(x0, TRAIN.TOP + 10, x1 - x0, TRAIN.SILL - TRAIN.TOP - 14); c.clip();
+    row(m.pos, 1, gap, (i, sx) => {
+      const x = sx + 160 - CX; if (x < x0 - 200 || x > x1 + 200) return;
+      const g = c.createLinearGradient(x - wide, 0, x + wide, 0), col = day ? '255,255,255' : '255,232,170', a = (day ? 0.24 : 0.42) * clamp((left - 700) / 250);
+      g.addColorStop(0, `rgba(${col},0)`); g.addColorStop(0.5, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+      c.save(); c.transform(1, 0, -0.22, 1, 0.22 * 350, 0); c.fillStyle = g; c.fillRect(x - wide, TRAIN.TOP, wide * 2, 260); c.restore();
+    });
+    c.restore();
+  }
+  // 車底啲動靜：煞車有火花，停定「嗤」一聲噴氣，開門嗰下門腳有少少風
+  function puff(c, x, y, t, n, dir) {
+    for (let i = 0; i < n; i++) { const u = t / (0.6 + rand(i + 3) * 0.35); if (u >= 1) continue; c.fillStyle = `rgba(255,255,255,${(0.5 * (1 - u)).toFixed(3)})`; c.beginPath(); c.arc(x + dir * out(u) * (22 + rand(i) * 46) + (rand(i + 9) - 0.5) * 20, y - out(u) * rand(i + 6) * 26, 5 + out(u) * 15, 0, 7); c.fill(); }
+  }
+  function rush(c, m) {
+    const y = TRAIN.RAIL, halt = since('halt', m.v === 0), opening = since('gate', m.phase === 'opening'), T = m.time;
+    if (m.v === 0 && halt < 0.95) [-292, 266, -292 - TRAIN.CAR].forEach(d => [-1, 1].forEach(s => puff(c, CX + d + s * 34, y, halt, 5, s)));
+    if (m.phase === 'opening' && opening < 0.9) DOORS.forEach(d => [-1, 1].forEach(s => puff(c, CX + d + s * 40, TRAIN.SILL + 4, opening, 3, s)));
+    if (m.v > 90 && (m.phase === 'reverse' ? -m.lean : m.lean) < -0.45) {      // 倒車嗰陣 lean 係反轉嘅
+      c.lineCap = 'round'; c.lineWidth = 3;
+      [266, -292].forEach((d, w) => { for (let i = 0; i < 6; i++) { const u = (T * 3.4 + i / 6 + w * 0.3) % 1, n = Math.floor(T * 3.4 + i / 6 + w * 0.3) * 7 + i, x = CX + d - 20 - u * (50 + rand(n) * 60), q = y + 2 - Math.sin(u * 2.6) * (8 + rand(n + 4) * 20); c.strokeStyle = `rgba(255,${200 - Math.round(u * 90)},90,${(1 - u).toFixed(2)})`; c.beginPath(); c.moveTo(x, q); c.lineTo(x + 9, q + 2); c.stroke(); } });
+      c.lineCap = 'butt';
+    }
+  }
+  function lamp(c, on, k) {
     const { x, y } = TRAIN.LAMP;
-    if (on) glow(c, x, y, 38, '255,236,150', 0.9);
+    if (on) glow(c, x, y, 38 * (0.5 + 0.5 * (k === undefined ? 1 : k)), '255,236,150', 0.9);
     c.save(); c.translate(x, y); c.rotate(-0.42); c.fillStyle = on ? '#fffbe0' : '#dfe6f2'; rr(c, -14, -5, 28, 10, 5); c.fill(); c.lineWidth = 2.5; c.strokeStyle = 'rgba(42,49,80,.55)'; c.stroke(); c.restore();
   }
 
   // 畀人撳咗就跳兩下
   const hop = (m, kind, id) => { const k = m.poked; return k && k.kind === kind && k.id === id && k.t < 0.9 ? Math.abs(Math.sin(k.t * 7)) * (1 - k.t / 0.9) : 0; };
   // 行緊上落車嗰隻而家喺邊（世界 x）
+  const TOUCHDOWN = 0.6;
   function walkerAt(w) {
-    const u = Math.min(1, w.t / w.dur), d = Math.min(1, w.t / 0.45), x = w.x0 + (w.x1 - w.x0) * u;
-    return w.kind === 'board' ? { x, y: 575 - 185 * u, sc: 1 - 0.3 * u } : { x, y: 390 + 185 * d, sc: 0.7 + 0.3 * d };
+    // 落車：跳落嚟、企穩咗（TOUCHDOWN 秒）先開步行，唔係就好似溜冰
+    const u = Math.min(1, w.t / w.dur), d = Math.min(1, w.t / 0.45), x = w.x0 + (w.x1 - w.x0) * (w.kind === 'board' ? u : clamp((w.t - TOUCHDOWN) / Math.max(0.1, w.dur - TOUCHDOWN)));
+    return w.kind === 'board' ? { x, y: 575 - 185 * inOut(u), sc: 1 - 0.3 * inOut(u) } : { x, y: 390 + 185 * out(d), sc: 0.7 + 0.3 * out(d) };
   }
   function people(c, m) {
     const h = m.helper, hx = h && CX + h.x - m.pos;
@@ -2818,7 +2921,11 @@ const MetroRender = (() => {
       const t = m.task, safe = t && t.kind === 'safe', k = safe ? Math.min(1, t.done / 0.5) : 1, sc = safe ? 0.84 + 0.2 * k : 1.04;      // safe：由黃線外面跳返入嚟
       passenger(c, h.id, hx, (safe ? 404 + 171 * k : 575) - (h.happy ? Math.abs(Math.sin(m.time * 6)) * 16 : 0) - (safe ? Math.sin(k * Math.PI) * 60 : 0), sc, h.happy && m.phase === 'drive' ? m.time * 0.7 : 0);
     }
-    m.waiting.forEach((p, k) => passenger(c, p.id, CX + p.x - m.pos, 575 - hop(m, 'animal', p.id) * 60, 1, m.phase === 'drive' ? 0 : Math.sin(m.time * 0.8 + k) * 0.03));
+    // 架車入緊站：等車嗰啲開心到一下下咁跳，個頭望住架車
+    m.waiting.forEach((p, k) => {
+      const d = p.x - m.pos, near = glee * clamp(1 - (Math.abs(d) - 200) / 700), j = Math.abs(Math.sin(m.time * 6 + k * 1.1));
+      passenger(c, p.id, CX + d, 575, 1, 0, { hop: hop(m, 'animal', p.id) + near * j * 0.4, press: near * Math.pow(1 - j, 4) * 0.08, tilt: -near * 0.05, key: k, still: near > 0.05 });
+    });
     m.walkers.forEach(w => {
       const { x, y, sc } = walkerAt(w);
       let a = 1;
@@ -2826,7 +2933,10 @@ const MetroRender = (() => {
         a = Math.max(0, Math.min(1, (x - m.pos - EXIT) / 85));   // 行到喇叭掣之前淡走，唔好喺掣後面穿過
       }
       c.globalAlpha = a;
-      passenger(c, w.id, CX + x - m.pos, y, sc, m.time);
+      // 上車：跨過條罅嗰下跳一跳，入咗門就融入車廂；落車：跳落嚟，落地壓一壓先開步行
+      const u = clamp(w.t / w.dur), on = w.kind === 'board', jump = on ? arc((u - 0.5) / 0.5) * 0.55 : arc(w.t / 0.45) * 0.6, land = on ? 0 : arc((w.t - 0.45) / (TOUCHDOWN - 0.45)) * 0.13;
+      if (on) c.globalAlpha = a * (1 - clamp((u - 0.88) / 0.12));
+      passenger(c, w.id, CX + x - m.pos, y, sc, (on ? u > 0.5 : w.t < TOUCHDOWN) ? 0 : m.time, { hop: jump, press: land, still: true });
       c.globalAlpha = 1;
     });
   }
@@ -2848,13 +2958,14 @@ const MetroRender = (() => {
   function taskView(c, m) {
     const t = m.task;
     if (!t) return;
-    const boxes = taskBoxes(m), pop = Math.min(1, t.done ? 1 : (m.task.pop = (m.task.pop || 0) + 0.06)), fade = t.done ? Math.max(0, 1 - (t.done - 1.6) / 0.6) : 1;
+    const boxes = taskBoxes(m), born = t.pop === undefined ? (t.pop = m.time) : t.pop, age = m.time - born, popAt = i => back((age - 0.12 - i * 0.09) / 0.38), fade = t.done ? Math.max(0, 1 - (t.done - 1.6) / 0.6) : 1;
     c.save(); c.globalAlpha = Math.min(1, fade);
     c.textAlign = 'center'; c.textBaseline = 'middle';
     // 泡泡：唔讀字都知佢想點
     const bx = t.kind === 'safe' ? CX + 150 : 276, by = t.kind === 'safe' ? 300 : 452;
     if (!t.done || t.kind === 'count') {
-      const two = t.show && t.show.text && t.show.text.length > 1;
+      const two = t.show && t.show.text && t.show.text.length > 1, puffed = back(age / 0.36) * (1 + Math.sin(m.time * 2.6) * 0.012);
+      c.save(); c.translate(bx, by + 40); c.scale(puffed, puffed); c.translate(-bx, -by - 40);
       bubble(c, bx, by, two ? 168 : t.kind === 'word' ? 112 : 124, 104, t.kind === 'safe' ? -46 : -8);
       if (t.show) {
         if (t.show === 'ear') ear(c, bx, by, m.time);
@@ -2874,10 +2985,11 @@ const MetroRender = (() => {
       else if (t.kind === 'seat') sprite(c, 'bench', bx, by + 36, 66, 104);
       else if (t.kind === 'safe') { c.fillStyle = '#ffb52e'; c.beginPath(); c.moveTo(bx, by - 42); c.lineTo(bx + 46, by + 38); c.lineTo(bx - 46, by + 38); c.closePath(); c.fill(); c.fillStyle = INK; c.font = `800 58px ${FONT}`; c.fillText('!', bx, by + 10); }
       else { c.fillStyle = '#e2501c'; c.font = `800 74px ${FONT}`; c.fillText('?', bx, by + 4); }
+      c.restore();
     }
     if (t.kind === 'count') boxes.forEach((b, i) => {
       const k = t.opts[i], u = Math.min(1, k.t / 0.6), x0 = b.x + b.w / 2, x1 = CX + DOORS.reduce((a, d) => (Math.abs(CX + d - x0) < Math.abs(CX + a - x0) ? d : a), DOORS[0]), sz = Math.min(0.74, b.w / 104 * 0.84);
-      if (u < 1) passenger(c, 'chick', x0 + (x1 - x0) * u, 596 - 186 * u - Math.sin(u * Math.PI) * 70, sz + (Math.min(sz, 0.52) - sz) * u, k.n ? 0 : Math.sin(m.time * 1.4 + i) * 0.05);
+      if (u < 1) passenger(c, 'chick', x0 + (x1 - x0) * u, 596 - 186 * u - Math.sin(u * Math.PI) * 70, sz + (Math.min(sz, 0.52) - sz) * u, k.n ? 0 : Math.sin(m.time * 1.4 + i) * 0.05, { key: i, still: !!k.n });
       if (k.n && k.t < 1.1) { c.globalAlpha = Math.min(1, (1.1 - k.t) / 0.3); c.font = `800 92px ${FONT}`; c.lineWidth = 14; c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.strokeText(k.n, x0, 590 - k.t * 30); c.fillStyle = '#ff7a1a'; c.fillText(k.n, x0, 590 - k.t * 30); c.globalAlpha = 1; }
     });
     else if (t.kind === 'safe') {
@@ -2889,8 +3001,9 @@ const MetroRender = (() => {
     } else { if (t.kind === 'off') leaving(c, m, t); else if (t.kind === 'add') joining(c, m, t); else if (t.row) pattern(c, m, t); boxes.forEach((b, i) => {
       const picked = t.kind === 'sort' && t.opts[i] < t.got, good = i === t.good, o = t.opts[i], lit = picked || (good && (t.done || t.tries >= 2)), shake = t.wrong === i && t.wrongT > 0 ? Math.sin(t.wrongT * 42) * 9 : 0;
       if (t.done && !good && t.kind !== 'sort') c.globalAlpha = Math.max(0, Math.min(fade, 1 - t.done / 0.4));
-      const s = b.w / 176, k = pop * (lit ? 1.05 + Math.sin(m.time * 8) * 0.025 : 1);
-      c.save(); c.translate(b.x + b.w / 2 + shake, b.y + b.h / 2); c.scale(k, k);
+      const s = b.w / 176, win = t.done && good ? t.done : 0, k = Math.max(0.01, popAt(i)) * (lit ? 1.05 + Math.sin(m.time * 8) * 0.025 : 1) * (t.done && !good && t.kind !== 'sort' ? 1 - clamp(t.done / 0.4) * 0.35 : 1) * (1 + arc(win / 0.5) * 0.08);
+      // 逐張派出嚟；啱咗嗰張跳一跳、左右搖；錯咗就擰頭
+      c.save(); c.translate(b.x + b.w / 2 + shake, b.y + b.h / 2 - (win ? arc(win / 0.5) * 34 + arc((win - 0.5) / 0.3) * 10 : 0)); c.rotate(shake * 0.006 + (win ? Math.sin(win * 13) * Math.exp(-win * 2.4) * 0.12 : 0) + (1 - clamp(popAt(i))) * 0.2 * (i % 2 ? 1 : -1)); c.scale(k, k);
       if (lit) glow(c, 0, 0, 130, '255,205,60', 0.9);
       card(c, -b.w / 2, -b.h / 2, b.w, b.h, 30, lit ? '#ffc31f' : '#8fb4e8', lit ? 11 : 7);
       c.scale(s, s);
@@ -2912,10 +3025,7 @@ const MetroRender = (() => {
       else sprite(c, o, 0, 76, 150, 146);
       c.restore(); c.globalAlpha = Math.min(1, fade);
     }); }
-    if (t.done) for (let i = 0; i < 12; i++) {       // 幫完：星星散開
-      const a = i * 0.524, d = 60 + t.done * 190, cx = t.kind === 'safe' ? CX : 264, k = Math.max(0, 1 - t.done / 1.1);
-      if (k) { c.globalAlpha = k; c.fillStyle = RAINBOW[i % 6]; star(c, cx + Math.cos(a) * d, 560 + Math.sin(a) * d * 0.8, 15); }
-    }
+    if (t.done && t.done < 1.3) burst(c, t.kind === 'safe' ? CX : t.kind === 'count' || t.kind === 'sort' || !(t.good >= 0) || !boxes[t.good] ? 690 : boxes[t.good].x + boxes[t.good].w / 2, 590, t.done, 20);      // 幫完：星星由啱嗰度噴出嚟
     c.restore();
     // 唔知點好：隻手指住（數雞仔、跳返入嚟一早就指；揀卡錯咗兩次先指）
     const left = t.kind === 'count' ? t.opts.findIndex(x => !x.n) : t.kind === 'safe' || t.tries >= 2 ? t.good : -1;
@@ -2949,7 +3059,7 @@ const MetroRender = (() => {
       const u = i < a || t.done ? 1 : Math.max(0, Math.min(1, (t.walk - 0.6 - (i - a) * 0.5) / 1.4));
       if (u <= 0) continue;
       c.globalAlpha = keep * Math.min(1, u / 0.4);
-      passenger(c, 'chick', x0 + i * w + (1 - u) * 300, 474, 0.48, u < 1 ? m.time : t.done ? m.time * 0.6 : 0);
+      passenger(c, 'chick', x0 + i * w + (1 - u) * 300, 474, 0.48, u < 1 ? m.time : 0, { key: i, hop: t.done ? Math.abs(Math.sin(m.time * 6 + i * 0.7)) * 0.5 : 0 });
     }
     c.globalAlpha = keep;
   }
@@ -2980,7 +3090,7 @@ const MetroRender = (() => {
       const u = i < left ? 0 : Math.max(0, Math.min(1, (t.walk - 1.2 - (i - left) * 0.5) / 1.5));
       if (u >= 1) continue;
       c.globalAlpha = keep * (1 - Math.max(0, u - 0.6) / 0.4);
-      passenger(c, 'chick', x0 + i * w + u * 300, 474, 0.48, u ? m.time : t.done ? m.time * 0.6 : 0);
+      passenger(c, 'chick', x0 + i * w + u * 300, 474, 0.48, u ? m.time : 0, { key: i, hop: t.done && !u ? Math.abs(Math.sin(m.time * 6 + i * 0.7)) * 0.5 : 0 });
     }
     c.globalAlpha = keep;
   }
@@ -3246,7 +3356,9 @@ const MetroRender = (() => {
         c.lineWidth = 10 * (1 - p); c.strokeStyle = BCOL[kind]; c.globalAlpha = 1 - p;
         c.beginPath(); c.arc(b.x, b.y, b.r + 10 + p * 50, 0, 7); c.stroke(); c.globalAlpha = 1;
       }
-      round(c, { x: b.x + wob, y: b.y, r: b.r }, BCOL[kind], ui.pressed, ICON[kind]);
+      // 掣轉咗款：成粒脹一脹，入面個圖案彈出嚟；放手嗰下都彈返起
+      const t = since('btn', kind), rel = since('press', !!ui.pressed), k = 0.35 + 0.65 * back(t / 0.36), swell = 1 + arc(t / 0.3) * 0.07 + (ui.pressed ? 0 : arc(rel / 0.22) * 0.045);
+      round(c, { x: b.x + wob, y: b.y, r: b.r * swell }, BCOL[kind], ui.pressed, cc => { cc.scale(k, k); ICON[kind](cc); });
       if (kind === 'fine') {                 // 罰停倒數：一圈慢慢縮走，冇數字
         const tot = m.fineTotal || m.fine, f = tot ? m.fine / tot : 0;
         c.lineWidth = 10; c.strokeStyle = '#ff7a1a'; c.lineCap = 'round';
@@ -3290,7 +3402,7 @@ const MetroRender = (() => {
   function questDone(c, m) {
     const q = m.quest; if (!q || !q.done) return;
     const k = Math.min(1, q.done / 0.35) * Math.min(1, (4.5 - q.done) / 0.4), y = 292;
-    c.save(); c.globalAlpha = Math.max(0, k); confetti(c, m); c.translate(CX, y); c.scale(k, k);
+    c.save(); c.globalAlpha = Math.max(0, k); confetti(c, m); cannons(c, q.done); c.translate(CX, y); { const e = q.done < 4 ? back(q.done / 0.5) : k; c.scale(e, e); }
     card(c, -250, -125, 500, 250, 46, '#ffb020', 12);
     avatar(c, q.id, -120, 6 - Math.abs(Math.sin(m.time * 6)) * 12, 82, '#ffb020'); photo(c, q.goal, 120, 0, 190);
     c.fillStyle = '#ffc31f'; [-1, 0, 1].forEach(i => { c.save(); c.translate(i * 74, -126 + Math.abs(i) * 10); c.rotate(i * 0.2 + Math.sin(m.time * 4 + i) * 0.1); c.fillStyle = PAPER; star(c, 0, 0, 40); c.fillStyle = '#ffc31f'; star(c, 0, 0, 30); c.restore(); });
@@ -3306,6 +3418,15 @@ const MetroRender = (() => {
     return true;
   }
 
+  // 兩邊彩炮：「砰」一聲噴上去，慢慢飄落
+  function cannons(c, t) {
+    if (t > 3.2) return;
+    for (let i = 0; i < 70; i++) {
+      const L = i % 2 ? 1 : -1, u = t - rand(i + 30) * 0.18; if (u < 0) continue;
+      const drag = (1 - Math.exp(-2.1 * u)) / 2.1, x = (L > 0 ? -10 : W + 10) + L * (260 + rand(i) * 1100) * drag + Math.sin(u * 5 + i) * 9, y = H - 40 - (650 + rand(i + 4) * 800) * drag + 70 * u * u;
+      c.save(); c.globalAlpha *= clamp((3.2 - t) / 0.6); c.translate(x, y); c.rotate(u * (5 + rand(i) * 6)); c.scale(1, 0.3 + 0.7 * Math.abs(Math.sin(u * 7 + i))); c.fillStyle = RAINBOW[i % 6]; if (i % 4) { rr(c, -10, -6, 20, 12, 3); c.fill(); } else star(c, 0, 0, 12); c.restore();
+    }
+  }
   function confetti(c, m) {
     for (let i = 0; i < 64; i++) {
       const x = rand(i) * W + Math.sin(m.time * 1.6 + i) * 16, y = ((m.time * (80 + rand(i + 5) * 110) + rand(i + 2) * H) % (H + 40)) - 20;
@@ -3316,18 +3437,20 @@ const MetroRender = (() => {
     }
   }
   function finale(c, m) {
+    // 彩虹一條條由左掃到右
     RAINBOW.forEach((col, k) => {
+      const e = out((fin - k * 0.09) / 1.1); if (!e) return;
       c.lineWidth = 23; c.strokeStyle = tone(col, 0.12); c.globalAlpha = 0.8;
-      c.beginPath(); c.arc(CX, 520, 560 - k * 22, Math.PI, 0); c.stroke();
+      c.beginPath(); c.arc(CX, 520, 560 - k * 22, Math.PI, Math.PI * (1 + e)); c.stroke();
     });
-    c.globalAlpha = 1;
-    confetti(c, m);
+    c.globalAlpha = clamp((fin - 0.8) / 1); confetti(c, m); c.globalAlpha = 1;
+    cannons(c, fin);      // 喺路線圖後面，唔好遮住啲站名
+    if (!m.trip) lineMap(c, m);
     if (m.trip) {                               // 搭完：小熊同今日去邊
       avatar(c, 'bear', CX - (m.trip.pic ? 130 : 0), 250 + Math.sin(m.time * 5) * 6, 105, '#ffb84d');
       picture(c, m.trip.pic, CX + 120, 250, 110);
       return;
     }
-    lineMap(c, m);
     if (m.idle > 2.5) { round(c, MAPBTN, '#1f9d8f', false, mapIcon); round(c, { x: WASHBTN.x, y: WASHBTN.y + Math.sin(m.time * 3) * 4, r: WASHBTN.r }, '#37a9e8', false, washIcon); }     // 撳得先畫出嚟
   }
 
@@ -3518,7 +3641,8 @@ const MetroRender = (() => {
     netCard(c, m); albumButton(c, m);
     LINES.forEach((ln, i) => {
       const k = LINECARDS[i], bounce = Math.sin(m.time * 2.2 + i * 0.9) * 5;
-      c.save(); c.translate(k.x, k.y + bounce);
+      const e = back((screenT - 0.1 - i * 0.045) / 0.42); if (e <= 0) return;      // 返到嚟揀線：一張張派出嚟
+      c.save(); c.translate(k.x, k.y + bounce + (1 - Math.min(1, e)) * 60); c.scale(e, e);
       card(c, -k.w / 2, -k.h / 2, k.w, k.h, 34, ln.color, 9);
       trainPic(c, ln, -k.w / 2 + 11, -k.h / 2 + 11, k.w - 22, 96, 24);
       c.fillStyle = INK; c.font = `800 36px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -3679,8 +3803,32 @@ const MetroRender = (() => {
     });
   }
 
+  // 換版：好似車門打開咁，兩邊拉開見到新嗰版
+  let screenT = 1e9;
+  function doorsApart(c, col, u) {
+    [-1, 1].forEach(s => {
+      const x = s < 0 ? -u * (W / 2 + 20) : W / 2 + u * (W / 2 + 20);
+      c.fillStyle = gradX(c, x, x + W / 2, tone(col, s < 0 ? 0.1 : 0.22), tone(col, s < 0 ? 0.22 : 0.1)); c.fillRect(x, 0, W / 2, H);
+      c.fillStyle = '#dff1fa'; rr(c, x + W / 4 - 150, 110, 300, 330, 46); c.fill(); c.lineWidth = 12; c.strokeStyle = tone(col, -0.25); c.stroke();
+      c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.moveTo(x + W / 4 - 70, 130); c.lineTo(x + W / 4 - 10, 130); c.lineTo(x + W / 4 - 90, 420); c.lineTo(x + W / 4 - 130, 420); c.closePath(); c.fill();
+      c.fillStyle = '#3a4466'; c.fillRect(s < 0 ? x + W / 2 - 9 : x, 0, 9, H);
+    });
+  }
+  // 邊樣嘢幾時變：每格都要記，唔理而家畫緊邊版。淨係喺用到嗰度先記，第一次就冇動畫，由車頭視角返出嚟又會彈多次
+  let sat = SEATS.map(() => 1e9), fin = 1e9, glee = 0;      // glee：等車嗰啲有幾興奮，慢慢升慢慢收，唔會跳到半空就定咗
+  function watch(m) {
+    const inSeat = {}; m.aboard.forEach(p => { inSeat[p.seat] = p.id; });
+    sat = SEATS.map((_, i) => since('seat' + i, inSeat[i] || '')); fin = since('fin', m.phase === 'finale');
+    glee += ((m.phase === 'finale' || (m.phase === 'drive' && m.v > 20) ? 1 : 0) - glee) * 0.1;
+    since('halt', m.v === 0); since('gate', m.phase === 'opening'); since('go', m.phase === 'drive');
+  }
   function draw(c, m, ui) {
+    MetroAnim.tick(m.time);
+    const screen = m.ride ? 'ride' : ['select', 'map', 'album', 'wash'].includes(m.phase) ? m.phase : 'game', was = since('screen', screen);
+    screenT = was; wind += (clamp(m.v / MetroModel.VMAX) - wind) * 0.08;
+    watch(m);
     scene(c, m, ui);
+    if (was < 0.5) doorsApart(c, screen === 'game' || screen === 'ride' ? m.lineDef().color : '#4a8ff0', inOut(was / 0.5));
     if (m.choose) chooser(c, m, ui);
   }
   function scene(c, m, ui) {
