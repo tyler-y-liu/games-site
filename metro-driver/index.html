@@ -4450,14 +4450,16 @@ const TripLink = (() => {
   const on = /[?&]trip=1(?:&|$)/.test(here.search);
   // 今日去邊（一程車揀嘅目的地）；只認三個，亂嘢當冇
   const destM = on && /[?&]dest=(park|beach|zoo)(?:&|$)/.exec(here.search), dest = destM ? destM[1] : null;
+  // 而家係行程第幾段（一程車由網址帶入）：行程可長可短、次序會變，隻遊戲唔使知自己排第幾
+  const legM = on && /[?&]leg=([1-9])(?:&|$)/.exec(here.search), leg = legM ? Number(legM[1]) : 0;
   function url(done, pathname) {
     const p = pathname === undefined ? here.pathname : pathname;
     const file = /\.html$/.test(p) && !/(^|\/)index\.html$/.test(p);   // 線上 /signal-master/index.html 都係目錄佈局
     return (file ? '../trip/trip.html' : '../trip/') + (done ? '?done=' + done : '');
   }
-  // done = 玩完第幾段（1 = 過馬路，2 = 搭地鐵）；0 = 中途長按回主頁，唔當完成
-  function back(done) { location.href = url(done); }
-  return { on, dest, url, back };
+  // done = 玩完第幾段（網址有 leg 就用 leg；冇就 1 = 過馬路，2 = 搭地鐵）；0 = 中途長按回主頁，唔當完成
+  function back(done) { location.href = url(done && leg ? leg : done); }
+  return { on, dest, leg, url, back };
 })();
 if (typeof module !== 'undefined') module.exports = TripLink;
 
