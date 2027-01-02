@@ -177,7 +177,7 @@ if (typeof module !== 'undefined') module.exports = MetroMap;
 <script>
 'use strict';
 // 小站長：上落完、未關門嗰陣，月台上有小動物搵佢幫手。純邏輯（畫法喺 render.js，發音 key 對應 tools/gen-assets.sh）。
-// 冇輸冇扣分：揀錯淨係講返「呢個係藍色」，錯兩次就淨係得啱嗰個撳得（照樣要佢自己撳）；唔想理可以直接關門開車。
+// 冇輸冇扣分：揀錯淨係講返「呢個係藍色」，錯兩次就淨係得啱嗰個撳得（照樣要佢自己撳）；要答啱先關得門（見 model.js 嘅 unanswered）。
 const MetroTasks = (() => {
   const KINDS = ['lost', 'word', 'count', 'safe', 'seat', 'recall', 'exit', 'line', 'off', 'big', 'fact', 'add', 'pat', 'next', 'sort'];
   const COLORS = ['red', 'yellow', 'blue', 'green'], ITEMS = ['umbrella', 'bag', 'balloon'], NEEDY = ['granny', 'mum', 'leg'];
@@ -989,6 +989,17 @@ const MetroModel = (() => {
     }
     // 答錯咗未答返啱就走：都要記低，第日再考
     function dropTask() { const t = m.task; if (t && t.tries && !t.done) { tally(false); if (t.id) { LEARN.note(m.learn, t.id, false, m.day, m.stops); m.dirty = true; } } m.task = null; m.todo = []; }
+    // 題目未答啱（數雞仔要揀埋總數；或者仲有下一題）：唔關得門、唔轉得車。錯兩次淨係收啱嗰張，所以一定答得完，唔會卡死
+    const unanswered = () => m.phase === 'ready' && ((!!m.task && !m.task.done) || m.todo.length > 0);
+    // 撳大掣想走：張卡跳一跳，再讀一次題目。未問完、講緊嘢、錯咗重問緊（鎖住）都唔好打斷，唔係連環撳就永遠聽唔完；等極都未講到（NUDGE 秒）先由頭讀
+    const NUDGE = 12, HOP = 0.7;
+    function holdBack() {
+      const t = m.task; m.wobble = 0.4;
+      if (!t || t.done || t.lock > 0) return;
+      if (!(t.hop > 0)) t.hop = HOP;
+      const since = m.time - (t.nudged || 0), busy = m.loud && ((t.at || 0) < t.ask.length || (m.talk && m.time < m.talk.end));
+      if (busy ? t.nudged && since > NUDGE : !t.nudged || since > 2) { t.nudged = m.time; askTask(); } else if (!t.nudged) t.nudged = m.time;
+    }
     function askTask() { if (m.task && !m.task.done) { if (m.task.dealt) m.task.t = 0; m.task.at = 0; m.task.ask.forEach((v, k) => emit(k ? 'voice' : 'say', v)); } }      // 撳返隻小動物：再講一次
     // 一句嘢真係開始講嗰刻（shell 由 audio 駁過嚟）
     function spoken(name, sec) {
@@ -1013,12 +1024,11 @@ const MetroModel = (() => {
     function moveTask(dt) {
       const t = m.task; if (!t) return;
       t.t = t.lock > 0 ? Math.min(t.t + dt, 2.5) : t.t + dt;      // 鎖住、再問緊嗰陣唔好數夠 9 秒就催佢閂門；數到 2.5 係等隻手照舊一開鎖就出
-      deal(t); t.wrongT = Math.max(0, t.wrongT - dt); t.since += dt; if (t.lock) t.lock = Math.max(0, t.lock - dt);
+      deal(t); t.wrongT = Math.max(0, t.wrongT - dt); t.since += dt; if (t.hop) t.hop = Math.max(0, t.hop - dt); if (t.lock) t.lock = Math.max(0, t.lock - dt);
       if ((t.kind === 'off' || t.kind === 'add') && (t.walk || t.t > 7)) t.walk += dt;      // 等問到嗰句先開始走（見 spoken）；冇聲嘅機就等 7 秒
       if (t.kind === 'count') t.chicks.forEach(c => { if (c.n) c.t += dt; });
       if (t.done) { if ((t.done += dt) > 3) { m.task = null; m.idle = 0; if (m.todo.length && m.phase === 'ready') nextTask(); } return; }
-      if (t.again && t.t > 18 && xfers().length) { dropTask(); m.idle = 0; return; }      // 轉車站：一直冇理，就由得佢轉車
-      if (t.t > 9 && !t.again) { t.again = true; t.ask.forEach(v => emit('voice', v)); emit('voice', 'close'); }      // 冇理過就再叫一次，淨係一次
+      if (t.t > 9 && !t.again) { t.again = true; t.ask.forEach(v => emit('voice', v)); }      // 冇理過就再叫一次，淨係一次
     }
     function toMap() { toSelect(); m.phase = 'map'; m.idle = 0; }
     // ── 揀方向 / 揀線：彈出幾張大卡，逐張讀；得一個選擇就唔使問，直接去 ──────────────
@@ -1481,8 +1491,8 @@ const MetroModel = (() => {
       if (m.phase === 'arrived') { m.cued.open++; m.phase = 'opening'; emit('sfx', 'chime'); emit('sfx', 'doors'); return; }
       if (m.phase === 'exchange' || m.phase === 'opening') { m.wobble = 0.4; emit('voice', 'wait'); return; }
       if (m.phase === 'ready') {
+        if (unanswered()) return holdBack();
         emit('unsay', 'close'); emit('unsay', 'quest_here');
-        if (m.task && !m.task.done) m.task.ask.forEach(v => emit('unsay', v));      // 冇理佢就關門：未講嗰句唔好留到開咗車先講
         dropTask(); m.phase = 'closing'; emit('sfx', 'chime'); emit('sfx', 'doors');
         const n = m.cued.close++, due = expressDue(m.st); if (!due && (n < DEFT || n % 3 === 0)) emit('voice', n % 2 ? 'en_door' : 'door');   // 好似真車咁廣播，中英輪住；慣咗就隔幾個站先講一次
         // 關門前把站名那個字閃一下、讀一次：每站綁定一次「字 ↔ 聲音」
@@ -1666,7 +1676,7 @@ const MetroModel = (() => {
         m.pos += (target - m.pos) * Math.min(1, dt * 8);
         if (Math.abs(m.pos - target) < 1) { m.pos = target; m.phase = 'arrived'; m.idle = 0; emit('sfx', 'ding'); cue('open'); sayFact(); }
       } else if (m.phase === 'arrived' || m.phase === 'ready' || m.phase === 'map' || m.phase === 'album' || m.phase === 'wash' || m.phase === 'finale') {
-        m.idle = m.task && !m.task.done && !m.task.again ? 0 : m.idle + dt;      // 幫緊手唔好催佢關門；叫咗兩次都冇理，就照舊提佢關門
+        m.idle = unanswered() ? 0 : m.idle + dt;      // 有題未答就唔好催佢關門
         if (m.nag === { arrived: 'open', ready: 'close' }[m.phase] && m.idle >= NAG) { emit('voice', m.nag); m.nag = null; }
       } else if (m.phase === 'opening') {
         m.door = Math.min(1, m.door + dt / 0.8);
@@ -1711,7 +1721,7 @@ const MetroModel = (() => {
         case 'drive': return m.fine > 0 ? 'fine' : running() && m.express.lock > 0 ? 'soon' : atRed(true) || facing() ? 'red' : m.road.kind === 'slow' && m.road.seen && !m.road.done ? 'slow' : 'go';
         case 'arrived': return 'open';
         case 'opening': case 'exchange': return 'wait';
-        case 'ready': return 'close';
+        case 'ready': return unanswered() ? 'wait' : 'close';
         case 'couple': return m.couple.done ? 'none' : 'go';
         default: return 'none';
       }
@@ -3712,9 +3722,9 @@ const MetroRender = (() => {
       if (t.done && !good && t.kind !== 'sort') c.globalAlpha = Math.max(0, Math.min(fade, 1 - t.done / 0.4));
       // 未收得嗰陣成行淡咗少少，講完就變返實色；錯咗兩次之後，淨係啱嗰張會變返
       else if (!t.done && !picked) c.globalAlpha = 1 - Math.max(0.5 * clamp(t.lock / 0.25) * clamp((0.6 - t.wrongT) / 0.2), t.tries >= 2 && !good ? 0.66 * clamp((0.6 - t.wrongT) / 0.3) : 0);
-      const s = b.w / 176, win = t.done && good ? t.done : 0, k = Math.max(0.01, popAt(i)) * (lit ? 1.05 + Math.sin(m.time * 8) * 0.025 : 1) * (t.done && !good && t.kind !== 'sort' ? 1 - clamp(t.done / 0.4) * 0.35 : 1) * (1 + arc(win / 0.5) * 0.08);
-      // 逐張派出嚟；啱咗嗰張跳一跳、左右搖；錯咗就擰頭
-      c.save(); c.translate(b.x + b.w / 2 + shake, b.y + b.h / 2 - (win ? arc(win / 0.5) * 34 + arc((win - 0.5) / 0.3) * 10 : 0)); c.rotate(shake * 0.006 + (win ? Math.sin(win * 13) * Math.exp(-win * 2.4) * 0.12 : 0) + (1 - clamp(popAt(i))) * 0.2 * (i % 2 ? 1 : -1)); c.scale(k, k);
+      const s = b.w / 176, win = t.done && good ? t.done : 0, hey = t.hop > 0 ? arc((0.7 - t.hop - i * 0.08) / 0.38) * 22 : 0, k = Math.max(0.01, popAt(i)) * (lit ? 1.05 + Math.sin(m.time * 8) * 0.025 : 1) * (t.done && !good && t.kind !== 'sort' ? 1 - clamp(t.done / 0.4) * 0.35 : 1) * (1 + arc(win / 0.5) * 0.08);
+      // 未答就撳大掣：逐張卡跳一跳，叫佢望返呢度（hey）。逐張派出嚟；啱咗嗰張跳一跳、左右搖；錯咗就擰頭
+      c.save(); c.translate(b.x + b.w / 2 + shake, b.y + b.h / 2 - (win ? arc(win / 0.5) * 34 + arc((win - 0.5) / 0.3) * 10 : hey)); c.rotate(shake * 0.006 + (win ? Math.sin(win * 13) * Math.exp(-win * 2.4) * 0.12 : 0) + (1 - clamp(popAt(i))) * 0.2 * (i % 2 ? 1 : -1)); c.scale(k, k);
       if (lit) glow(c, 0, 0, 130, '255,205,60', 0.9);
       card(c, -b.w / 2, -b.h / 2, b.w, b.h, 30, lit ? '#ffc31f' : '#8fb4e8', lit ? 11 : 7);
       c.scale(s, s);
@@ -5712,6 +5722,7 @@ if (typeof module !== 'undefined') module.exports = TripLink;
     if (m.choose) { if (e.code === 'Escape') m.unpick(); else if (/^Digit[1-4]$/.test(e.code)) m.pick(+e.code.slice(5) - 1); }
     else if (m.phase === 'select') { if (/^Digit[1-9]$/.test(e.code)) m.pickLine(MetroModel.LINES[+e.code.slice(5) - 1].key); else if (e.code === 'Digit0') m.toMap(); else if (e.code === 'KeyB') m.toAlbum(); }
     else if (m.phase === 'map' || m.phase === 'album') { if (e.code === 'Escape') m.toSelect(); }
+    else if (m.task && !m.task.done && /^Digit\d$/.test(e.code)) m.tapTask((+e.code.slice(5) || 10) - 1);      // 有題未答關唔到門：冇觸控都要答到（0 = 第十隻雞仔）
     else if (e.code === 'KeyT') m.transfer();
     else if (/^Digit[1-3]$/.test(e.code)) m.transfer(+e.code.slice(5) - 1);
     else if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); press(); }
