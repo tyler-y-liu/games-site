@@ -105,7 +105,7 @@ const SimonModel = (() => {
   const T = {
     say: { s: 1.7, b: 0.8, slow: 0.7, bear: 0.9 },   // 指令錄音實測幾長；「慢慢」嗰句再長 slow 秒。陷阱嘅忍住窗口由讀完先計
     lock: 0.7, relisten: 4, mash: 2, fix: 0.25,   // 閘題鎖 lock；指令撳錯就要聽埋小熊再講一次（relisten）先有得再估，逐個掣掃過去先唔會快過認真聽。即刻自己改啱就唔使等，但快過 fix 秒嗰啲係亂拍，唔係改。小熊講緊仲拍多兩下其他掣就再等多 mash 秒（一次過，淨係亂撳嘅人會中）
-    hear: 0.9, hearFlip: 1.6,   // 冇圖嗰幾關：「車長話」之後嗰個字要呢刻先聽到，早過佢撳實係估，當冇撳過。反轉日要聽完成句仲要轉一轉
+    hear: 0.9, hearFlip: 1.6, pace: 1.2,   // 冇圖嗰幾關：「車長話」之後嗰個字要呢刻先聽到，早過佢撳實係估，當冇撳過。反轉日要聽完成句仲要轉一轉
     hint: 7, hintGlow: 13,      // 真指令幾耐冇撳：先再講一次，再閃個掣
     gap: { ok: 1.0, fixed: 2.0, go: 1.6, caught: 1.6, held: 2.4 },   // 忍住嗰下長啲：要有時間睇完個搞笑畫面
     breath: 0.25, gapMax: 4.5,  // 讚嗰句未念完就等埋佢、再停一啖氣先出下一個口令
@@ -343,7 +343,7 @@ const SimonModel = (() => {
 
     function setupRide(veh, dest) {
       const tr = m.train = newTrain();
-      m.k = 0; m.stars = []; m.own = []; m.gift = null; m.cmd = null; m.glow = null; m.gateLog = null; m.hold = null; m.gag = null; m.lock = 0;
+      m.k = 0; m.stars = []; m.own = []; m.gift = null; m.cmd = null; m.glow = null; m.gateLog = null; m.hold = null; m.gag = null; m.run = null; m.lock = 0;
       m.tally = { wrong: 0, caught: 0, held: 0, traps: 0, slow: 0 };
       m.ev = null; m.night = dest === 'firework' ? 0.001 : 0; m.hot = 0; m.rainbow = 0; m.fx = {}; m.fxN = 0;
       m.lead = lv().lead ? { hat: false, idle: 0, tricks: 0, miss: 0, act: null, t: 0, state: '', style: Math.floor(rng() * 4) } : null;
@@ -472,10 +472,10 @@ const SimonModel = (() => {
         if (trap && it.other) { const pool = validActs(m.train, m.btns).filter(a => a !== act); if (pool.length) act = pick(pool); }
         const slow = !!it.slow && CORE.includes(act);
         const sayAct = lv().flip ? OPP[act] : act;
-        m.cmd = { act, pair: it.pair || null, step: 0, say: sayAct, clip: (slow ? 'slow_' : '') + sayAct, simon: !trap, slow, t: 0, state: 'on', bad: false, hintN: 0, miss: 0, short: 0, early: 0, helped: false,
+        m.cmd = { act, pair: it.pair || null, step: 0, say: sayAct, clip: (slow ? 'slow_' : '') + sayAct, simon: !trap, slow, t: 0, state: 'on', bad: false, hintN: 0, miss: 0, short: 0, early: [], tapT: 0, beat: 0, helped: false,
           fake: trap && lv().fake ? FAKES[(m.fxN++ + m.goodN) % FAKES.length] : null, faked: false };
         if (trap) m.tally.traps++;
-        if (m.lead) { m.lead.hat = false; m.lead.idle = 0; m.lead.miss = 0; if (it.pair) m.cmd.act = it.pair[0]; if (wishful()) { say(...wish()); m.lead.idle = -3; } } else sayCmd();
+        if (m.lead) { m.lead.hat = m.lead.kept = false; m.lead.idle = 0; m.lead.miss = 0; if (it.pair) m.cmd.act = it.pair[0]; if (wishful()) { say(...wish()); m.lead.idle = -3; } } else sayCmd();
       }
       m.phase = 'play'; m.t = 0;
     }
@@ -586,7 +586,10 @@ const SimonModel = (() => {
     function pressLead(act) {
       const l = m.lead, c = m.cmd, tr = m.train, only = onlyBtn();
       if (l.state) return null;                 // 小熊做緊嘢
-      if (only && act !== only) return 'nudge';
+      if (only && act !== only) {
+        if (l.idle > 3) { l.idle = 0; say(only === 'hat' ? 'e_hat' : 'hint_glow'); }      // 淨返一樣撳得但佢仲撳緊其他：隔一陣出聲講返要撳邊度，唔好淨係靜靜雞閃
+        return 'nudge';
+      }
       tr.pressed = act; tr.pressT = 0.25; l.idle = 0; l.act = act;
       if (!l.hat) {
         // 冇講車長話：小熊定格唔郁；玩多幾次佢會真係中計（搞笑，冇後果）
@@ -612,10 +615,10 @@ const SimonModel = (() => {
         if (l.t < len) return;
         const was = l.state; l.state = ''; l.t = 0;
         if (was !== 'do') { leadGlow(); return; }
-        l.hat = l.act !== c.act && l.miss >= MAX_MISS;      // 試咗三下：頂帽留返喺度，淨係差撳啱個掣
+        l.hat = l.act !== c.act && (l.kept || l.miss >= MAX_MISS);      // 試咗三下：頂帽留返喺度，淨係差撳啱個掣。頂帽係三下之後先戴到嘅都一樣，唔好要佢由戴帽再試多轉
         if (l.act === c.act && c.pair && !c.step) {            // 第一樣做完，頂帽除返：第二樣要佢記得，再戴帽叫
           stat('D_' + c.act, true); doAct(c.act); setKid('cheer', 0.8);
-          c.step = 1; c.act = c.pair[1]; l.hat = false; l.miss = 0; l.idle = 0; m.glow = null;
+          c.step = 1; c.act = c.pair[1]; l.hat = l.kept = false; l.miss = 0; l.idle = 0; m.glow = null;
         }
         else if (l.act === c.act) { stat('D_' + c.act, true); doAct(c.act); setKid('cheer', 1); if (l.act === 'radio') say('e_radio'); endCmd(c.act === 'go' ? 'go' : 'ok'); }
         else { m.fx[l.act] = 0; if (l.act === 'bell' || l.act === 'horn') m.train.bell = 1; emit('sfx', l.act); leadGlow(); }
@@ -659,11 +662,20 @@ const SimonModel = (() => {
       },
       // 撳一個掣。回：'ok' 撳啱 / 'hold' 慢動作開始 / 'wrong' 撳錯掣 / 'caught' 冇講車長話都撳咗 / null 唔算
       press(act) {
+        if (m.run) {      // 撳啱咗都唔停手、照住個節奏再轉去第個掣 = 輪住掃，嗰題唔算自己諗到；停咗手，或者淨係再撳多幾下啱嗰個就照計
+          if (m.time - m.run.at > m.run.beat * T.pace) m.run = null;
+          else if (act === m.run.act) m.run.at = m.time;
+          else { m.own[m.run.i] = false; m.run = null; }
+        }
         if (m.phase !== 'play' || !m.cmd || m.cmd.state !== 'on' || m.btns.indexOf(act) < 0) return null;
         if (m.lead) return pressLead(act);
         const c = m.cmd;
         if (!lv().icon && !c.wait && c.t < (lv().flip ? T.hearFlip : T.hear)) {      // 真假都一樣唔收，唔會畀佢試得出
-          if (lv().flip && act !== c.act && ++c.early > 1) c.helped = true;          // 未聽完就掃咗兩個掣：之後撞啱都唔算自己諗到。心急撳早咗一下唔計
+          if (lv().flip) {
+            // 未聽完就掃咗兩個唔同嘅掣：之後撞啱都唔算自己諗到。心急連撳同一個掣，幾多下都係當一下；記低佢撳幾密（beat），睇佢之後有冇停過手
+            if (act !== c.act) { if (!c.early.includes(act)) { if (c.early.push(act) > 1) c.helped = true; } else c.beat = c.t - c.tapT; }
+            c.tapT = c.t;
+          }
           return 'nudge';
         }
         m.train.pressed = act; m.train.pressT = 0.25;
@@ -686,7 +698,7 @@ const SimonModel = (() => {
         const only = onlyBtn();
         if (only && act !== only) return 'nudge';
         // 撳錯之後第一下就改啱 = 佢自己醒起，即刻收貨；先至再亂試就要等小熊講完。「慢慢」要撳成秒半，鎖住佢會撳極冇反應
-        if (m.lock > 0 && !only && !(act === c.act && (c.slow || (!c.mash && c.early < 2 && m.lock < T.relisten - T.fix)))) {
+        if (m.lock > 0 && !only && !(act === c.act && (c.slow || (!c.mash && c.early.length < 2 && m.lock < T.relisten - T.fix)))) {
           c.mash++;
           if (act !== c.act && ++c.swat === 2) { m.lock += T.mash; c.t -= T.mash; }
           return null;
@@ -694,7 +706,9 @@ const SimonModel = (() => {
         if (act === c.act) {
           // 試夠三下都係短短咁撳：呢下撳落去就幫佢慢慢做完，唔使撳住（一樣要佢自己撳）
           if (c.slow) { m.hold = { act, t: (m.hold && m.hold.t) || 0, on: true, auto: !!only }; setKid('press', 9); emit('sfx', 'press'); return 'hold'; }
+          const run = c.beat && c.t - c.tapT <= c.beat * T.pace;
           success(act);
+          if (run) m.run = { i: m.own.length - 1, act, beat: c.beat, at: m.time };      // 連撳完照住同一個節奏就撳啱：可能係醒得快，可能係輪住掃，睇埋佢之後停唔停手先知
           return 'ok';
         }
         c.bad = true; c.miss++; m.lock = T.relisten; c.mash = c.swat = 0; c.t = Math.min(c.t, T.hint * 0.3);   // 撳錯 = 佢喺度試，提示計時退返去，等「再聽吓」講完先再提
@@ -716,7 +730,7 @@ const SimonModel = (() => {
       // 你做車長：撳帽仔 = 講「車長話」
       hat() {
         if (m.phase !== 'play' || !m.lead || m.lead.state) return false;
-        if (!m.lead.hat) { m.lead.hat = true; m.lead.idle = 0; if (!m.cmd.helped) m.lead.miss = 0; m.glow = onlyBtn(); emit('sfx', 'hat'); }
+        if (!m.lead.hat) { m.lead.kept = m.lead.kept || onlyBtn() === 'hat'; m.lead.hat = true; m.lead.idle = 0; if (!m.cmd.helped) m.lead.miss = 0; m.glow = onlyBtn(); emit('sfx', 'hat'); }
         say('p_say');
         return true;
       },
@@ -2136,7 +2150,7 @@ const SimonRender = (() => {
       if (spin) { c.save(); c.translate(x, y - 110); c.rotate(spin); person(c, pose, 0, 110, K.h, {}); c.restore(); } else { o.poke = SCR; person(c, pose, x, y, K.h, o); }
       // 你：戴咗帽先係車長
       person(c, m.kid === 'cheer' ? 'kid_cheer' : 'kid', B.x + 4, 412, 176, { rot: Math.sin(t * 2) * 0.01 });
-      button(c, 'hat', L.hat.x, L.hat.y, L.hat.r, { glow: m.glow === 'hat' || l.hat, time: t, rim: '#ffd24a' });
+      button(c, 'hat', L.hat.x, L.hat.y, L.hat.r, { glow: m.glow ? m.glow === 'hat' : l.hat, time: t, rim: '#ffd24a' });      // 戴住頂帽會閃；但要佢搵「邊個掣喺度閃」嗰陣就淨係得一樣閃
       if (m.phase === 'play' && cmd && !l.state) {
         const show = g.iconOn(), Bb = L.want(cmd.pair && show); cloud(c, Bb, 1);
         if (!show) GateSkin.waves(c, Bb.x + 30, Bb.y + 37, 40);          // 最叻嗰級冇圖：要聽同記，撳佢再講一次
@@ -3720,7 +3734,7 @@ if (typeof module !== 'undefined') module.exports = ParentButton;
     }
     if (['travel', 'gap', 'arrive'].includes(m.phase)) {
       const i = m.phase === 'arrive' ? -1 : L.btns(m.btns.length).findIndex(b => inCircle(p, b, 2));
-      if (i >= 0) SimonPoke.nudge('btn_' + m.btns[i]); else poke(p);
+      if (i >= 0) { g.press(m.btns[i]); SimonPoke.nudge('btn_' + m.btns[i]); } else poke(p);      // 呢陣撳唔收貨，但要話畀 model 知佢停咗手未（反轉日分「醒得快」同「輪住掃」）
       return;
     }
     if (m.phase !== 'play') return;

@@ -423,7 +423,7 @@ function onGlobalKey(code) {
   if (state === 'upgrade' && code !== 'KeyP' && code !== 'Escape') { upKey(code); return; }
   if (state === 'paused') { pauseKey(code); return; }
   if (state === 'matchOver') {
-    if (tooSoon()) return;
+    if (tooSoon(SUMMARY_BTNS[sumSel])) return;
     if (code === 'KeyR' || code === 'Enter' || code === 'Space') playAgain();
     else if (code === 'KeyC') openSetup(mode);
     else if (code === 'KeyV') startReplay();
@@ -480,12 +480,14 @@ function layoutPads() {
 const padSides = () => (mode === 0 || mode === 4 ? ['p1', 'p2'] : ['p1']);      // 對電腦嗰陣右邊嗰套冇人用，唔好霸位
 /* ---- 触屏按钮：平板冇键盘，暂停 / 结算 / 退出回放都要有得撳 ---- */
 const PAUSE_BTN = { x: W / 2, y: 22, r: 18 };
+/* 「再來一局」要放正中：兩邊係「衝」同開火嘅位，疊住就分唔到係連撳緊定係真係想再嚟 */
 const SUMMARY_BTNS = [
-  { id: 'again', label: '再來一局', x: W / 2 - 390, y: 472, w: 186, h: 80 },
-  { id: 'replay', label: '看回放', x: W / 2 - 192, y: 472, w: 186, h: 80 },
-  { id: 'swap', label: '換坦克', x: W / 2 + 6, y: 472, w: 186, h: 80 },
-  { id: 'menu', label: '回主菜單', x: W / 2 + 204, y: 472, w: 186, h: 80 }
+  { id: 'replay', label: '看回放', x: W / 2 - 390, y: 472, w: 234, h: 80 },
+  { id: 'again', label: '再來一局', x: W / 2 - 150, y: 472, w: 300, h: 80 },
+  { id: 'swap', label: '換坦克', x: W / 2 + 156, y: 472, w: 114, h: 80 },
+  { id: 'menu', label: '回主菜單', x: W / 2 + 276, y: 472, w: 114, h: 80 }
 ];
+const AGAIN = 1;
 const REPLAY_BACK = { x: W / 2 - 90, y: H - 90, w: 180, h: 80 };
 const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 function summaryActivate(id) {
@@ -521,14 +523,17 @@ stage.addEventListener('pointerdown', (ev) => {
     if (state === 'playing' || state === 'countdown') on(); else Promise.resolve().then(on);
   }
   const p = toLogical(ev);
+  if (state !== 'matchOver') markSpot(ev.pointerId, p);
   if (state === 'menu' && !qrOverlay && hubOn() && inCircle(p, HUB)) { hubAt = gameTime; return; }
   // 選單類畫面滑鼠都撳得；只有搖桿要觸屏先有
   if (state === 'menu') { menuTap(p); return; }
   if (state === 'setup') { setupTap(p); return; }
   if (state === 'upgrade') { upTap(p); return; }
   if (state === 'matchOver') {
-    if (tooSoon()) return;
     const b = SUMMARY_BTNS.find((r) => inRect(p, r));
+    const late = !sumOpen && stickAt(p);
+    if (b && freshTap(p)) { if (late) { tooSoon(b); slide = { id: ev.pointerId, b: b.id, x: p.x, y: p.y, r: late.r }; } else summaryActivate(b.id); return; }
+    if (tooSoon(b)) return;
     if (b) summaryActivate(b.id);
     return;
   }
@@ -565,6 +570,7 @@ stage.addEventListener('pointerdown', (ev) => {
 stage.addEventListener('pointermove', (ev) => {
   if (!touchEnabled) return;
   const p = toLogical(ev);
+  if (slide && slide.id === ev.pointerId && Math.hypot(p.x - slide.x, p.y - slide.y) >= slide.r * STICK_DEAD) slide = null;
   for (const key of ['p1', 'p2']) {
     const t = TOUCH[key];
     if (t.stick === ev.pointerId) updateStick(key, p);
@@ -573,7 +579,8 @@ stage.addEventListener('pointermove', (ev) => {
   }
 }, { passive: false });
 function endPointer(ev) {
-  hubAt = -1; fingers.delete(ev.pointerId); letGo(ev.pointerId);
+  hubAt = -1; fingers.delete(ev.pointerId); liftSpot(ev); letGo(ev.pointerId);
+  if (slide && slide.id === ev.pointerId) { const b = slide.b; slide = null; if (ev.type === 'pointerup' && state === 'matchOver') { summaryActivate(b); return; } }
   for (const key of ['p1', 'p2']) {
     const t = TOUCH[key];
     if (t.stick === ev.pointerId) { t.stick = -1; t.mx = 0; t.my = 0; }
@@ -582,13 +589,14 @@ function endPointer(ev) {
 }
 stage.addEventListener('pointerup', endPointer);
 stage.addEventListener('pointercancel', endPointer);
+const STICK_DEAD = 0.22;
 function updateStick(key, p) {
   const pad = TPAD[key].stick, t = TOUCH[key];
   let dx = p.x - t.cx, dy = p.y - t.cy;
   const d = Math.hypot(dx, dy) || 1;
   const m = Math.min(1, d / pad.r);
   t.mx = (dx / d) * m; t.my = (dy / d) * m;
-  if (Math.hypot(t.mx, t.my) < 0.22) { t.mx = 0; t.my = 0; }
+  if (Math.hypot(t.mx, t.my) < STICK_DEAD) { t.mx = 0; t.my = 0; }
 }
 function menuRow(i) { if (touchEnabled) return { x: 40, y: 92 + i * 83, w: 370, h: 79 }; return { x: 40, y: 146 + i * 54, w: 370, h: 48 }; }
 function menuTap(p) {
@@ -663,7 +671,7 @@ function readControls() {
 /* 手柄 / 手機喺選單類畫面冇 keydown，要自己睇「啱啱撳落去」 */
 const uiPrev = [{}, {}];
 const UI_KEY = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: 'Enter' };
-let sumSel = 0, quietAt = 0, sumOpen = false;
+let sumSel = AGAIN, quietAt = 0, sumOpen = false, sumAt = 0, nudge = null;
 /* 啱啱完場嗰陣手指仲喺度連撳開火 / 衝，啲掣正正喺結算掣上面：要真係停手一陣再撳先收，連撳幾耐都唔收；停過一次就一直收得 */
 const HANDS_OFF = 0.6;
 const fingers = new Set();          // 仲掂住屏幕嘅手指
@@ -677,14 +685,27 @@ function watchHands() {
   for (const id of down) if (!holds.has(id)) holds.set(id, gameTime);
   if ([...holds.values()].every((t) => gameTime - t >= HELD) && gameTime - quietAt >= HANDS_OFF) sumOpen = true;
 }
-function tooSoon() { if (sumOpen) return false; quietAt = gameTime; return true; }
+function tooSoon(b) { if (sumOpen) return false; quietAt = gameTime; nudge = b ? { id: b.id, t: gameTime } : null; return true; }
+/* 手指唔使等停手：落喺一個打緊嗰陣冇人撳過、又唔係操作掣嘅位，就係真係想撳結算掣，睇到邊個贏（LOOK 秒）之後即刻收 */
+const LOOK = 0.8, SPOT_LIFE = 1, SPOT_R = 60;
+let spots = [];                     // 打緊嗰陣手指撳過嘅位；完場後仲喺同一個位連撳就一直續期
+const liveSpot = (s) => fingers.has(s.id) || gameTime - s.t < SPOT_LIFE;
+function markSpot(id, p) { spots = spots.filter((s) => s.id !== id && liveSpot(s)); spots.push({ id, x: p.x, y: p.y, t: gameTime }); }
+function liftSpot(ev) { const s = spots.find((q) => q.id === ev.pointerId); if (s) Object.assign(s, ev.type === 'pointercancel' ? null : toLogical(ev), { id: null, t: gameTime }); }
+const nearSpot = (p) => spots.filter((s) => liveSpot(s) && dist2(p.x, p.y, s.x, s.y) < SPOT_R * SPOT_R);
+const onPad = (p) => touchEnabled && padSides().some((key) => Object.values(TPAD[key]).some((c) => dist2(p.x, p.y, c.x, c.y) < (c.r + 20) * (c.r + 20)));
+const sumClear = (p) => gameTime - sumAt >= LOOK && !onPad(p) && !nearSpot(p).length;
+function freshTap(p) { const ok = sumClear(p); for (const s of nearSpot(p)) s.t = gameTime; return ok; }
+/* 搖桿唔使撳正個圈，落手位次次都唔同：淨係睇位置分唔到佢想推搖桿定撳掣，要等放手，拖過就係推搖桿，唔收 */
+let slide = null;
+const stickAt = (p) => { const key = touchEnabled && padSides().find((k) => onStickSide(k, p)); return key ? TPAD[key].stick : null; };
 /* 由完場擱到而家先放手：都要停一停先再收，唔係一放手跟住撳就彈走 */
 function letGo(id) {
   if (state !== 'matchOver') return;
   if (holds.delete(id)) sumOpen = false;
   quietAt = Math.max(quietAt, gameTime);
 }
-function toSummary() { state = 'matchOver'; sumSel = 0; sumOpen = false; holds.clear(); quietAt = gameTime + 0.2; }
+function toSummary() { state = 'matchOver'; sumSel = AGAIN; sumOpen = false; sumAt = gameTime; nudge = null; slide = null; holds.clear(); quietAt = gameTime + 0.2; }
 function pollUiPads(fn) {
   pollPads();
   for (let i = 0; i < 2; i++) {
@@ -2698,7 +2719,7 @@ function step(dt) {
     updateParticles(dt); watchHands();
     pollUiPads((i, k) => {
       if (state === 'replayEnd') { if (k === 'fire') leaveReplay(); return; }
-      if (state !== 'matchOver' || tooSoon()) return;
+      if (state !== 'matchOver' || tooSoon(SUMMARY_BTNS[sumSel])) return;
       if (k === 'left' || k === 'right') { sumSel = (sumSel + (k === 'left' ? 3 : 1)) % 4; SFX.move(); } else if (k === 'fire') summaryActivate(SUMMARY_BTNS[sumSel].id);
     });
     return;
@@ -3654,36 +3675,36 @@ function drawSetupCard(i) {
     bigText('?', c.x + 98, c.y + 98, 90, P.color);
     if (setup.mode === 5) {
       text('電腦幫手', c.x + 204, c.y + 50, 28, shade(P.color, -0.2), 'left', 900);
-      text('同你一齊打六波敵人', c.x + 204, c.y + 88, 16, LINE, 'left');
-      text('你冧咗佢會嚟救你；佢冧咗，', c.x + 24, c.y + 226, 16, INK, 'left'); text('你企埋去兩秒就救得返。', c.x + 24, c.y + 254, 16, INK, 'left');
+      text('同你一齊打六波敵人', c.x + 204, c.y + 88, fsz(16, 20), LINE, 'left');
+      text('你冧咗佢會嚟救你；佢冧咗，', c.x + 24, c.y + 226, fsz(16, 20), INK, 'left'); text('你企埋去兩秒就救得返。', c.x + 24, c.y + 254, fsz(16, 20), INK, 'left');
       return;
     }
     text('電腦', c.x + 204, c.y + 50, 30, shade(P.color, -0.2), 'left', 900);
-    text(AI_LEVELS[setup.mode].name + ' · 佢會隨便揀一架', c.x + 204, c.y + 88, 16, LINE, 'left');
-    text('先睇清楚佢揸咩車，再諗點打。', c.x + 24, c.y + 226, 16, INK, 'left');
-    text('例如黃蜂嘅飛彈，引佢撞牆就冇事。', c.x + 24, c.y + 254, 16, INK, 'left');
+    text(AI_LEVELS[setup.mode].name + ' · 佢會隨便揀一架', c.x + 204, c.y + 88, fsz(16, 20), LINE, 'left');
+    text('先睇清楚佢揸咩車，再諗點打。', c.x + 24, c.y + 226, fsz(16, 20), INK, 'left');
+    text('例如黃蜂嘅飛彈，引佢撞牆就冇事。', c.x + 24, c.y + 254, fsz(16, 20), INK, 'left');
     return;
   }
   const a = i ? Math.PI : 0;
   drawTankAt(c.x + 98, c.y + 98, 3.3 + 0.35 * Math.max(0, 1 - setup.t * 5), k, P.color, a, a + Math.sin(setup.t * 1.6) * 0.35, setup.t * 26, P.glyph);
   text(T.name, c.x + 204, c.y + 40, 34, shade(P.color, -0.2), 'left', 900);
-  text(T.tag, c.x + 286, c.y + 43, 16, LINE, 'left');
+  text(T.tag, c.x + 286, c.y + 43, fsz(16, 20), LINE, 'left');
   STATS.forEach(([n, f], j) => {
     const y = c.y + 80 + j * 27;
-    text(n, c.x + 204, y, 14, LINE, 'left');
-    for (let q = 0; q < 6; q++) box(ctx, c.x + 246 + q * 29, y - 6, 25, 12, 4, q < Math.round(1 + clamp(f(T), 0, 1) * 5) ? P.color : '#e9e3d4');
+    text(n, c.x + 204, y, fsz(14, 20), LINE, 'left');
+    for (let q = 0; q < 6; q++) box(ctx, c.x + (tiny() ? 254 : 246) + q * 29, y - 6, 25, 12, 4, q < Math.round(1 + clamp(f(T), 0, 1) * 5) ? P.color : '#e9e3d4');
   });
   box(ctx, c.x + 16, c.y + 200, c.w - 32, 104, 16, '#f6eedb');
   disc(ctx, c.x + 62, c.y + 252, 30, P.color, PAPER, 3); skillIcon(ctx, T.skill, c.x + 62, c.y + 252, 19, '#ffffff');
   text('技能　' + S.name, c.x + 106, c.y + 226, 20, INK, 'left', 900);
-  text(S.desc, c.x + 106, c.y + 254, 15, LINE, 'left');
-  if (!touchEnabled) text('撳 ' + (i ? '。' : 'E') + ' 用' + '　冷卻 ' + S.cd + ' 秒', c.x + 106, c.y + 281, 13, SOFT, 'left');
-  else text('撳圓掣用　冷卻 ' + S.cd + ' 秒', c.x + 106, c.y + 281, 13, SOFT, 'left');
+  text(S.desc, c.x + 106, c.y + 254, fsz(15, 20), LINE, 'left');
+  if (!touchEnabled) text('撳 ' + (i ? '。' : 'E') + ' 用' + '　冷卻 ' + S.cd + ' 秒', c.x + 106, c.y + 281, fsz(13, 20), SOFT, 'left');
+  else text('撳圓掣用　冷卻 ' + S.cd + ' 秒', c.x + 106, c.y + 281, fsz(13, 20), SOFT, 'left');
   TANK_KEYS.forEach((key, q) => {
     const r = setupThumb(i, q), on = q === setup.sel[i];
     box(ctx, r.x + 5, r.y + 2, r.w - 10, r.h - 4, 12, on ? P.glow + '0.28)' : '#f6f0e2', on ? P.color : '#d8cfba', on ? 3 : 1.5);
-    drawTankAt(r.x + r.w / 2, r.y + 31, 0.98, key, on ? P.color : '#9aa3b8', -Math.PI / 2, -Math.PI / 2, 0);
-    text(TANKS[key].name, r.x + r.w / 2, r.y + 64, 12.5, on ? shade(P.color, -0.3) : SOFT);
+    drawTankAt(r.x + r.w / 2, r.y + (tiny() ? 27 : 31), tiny() ? 0.78 : 0.98, key, on ? P.color : '#9aa3b8', -Math.PI / 2, -Math.PI / 2, 0);
+    text(TANKS[key].name, r.x + r.w / 2, r.y + 64, fsz(12.5, 20), on ? shade(P.color, -0.3) : SOFT);
   });
   const b = setupBtn(i), rd = setup.ready[i];
   drawBtn(b, rd ? '準備好 ✓' : '就揀呢架', !rd, touchEnabled ? null : rd ? '再撳一次可以改' : i ? '←→ 換車　回車確認' : 'A D 換車　空格確認');
@@ -3833,9 +3854,15 @@ function drawSummary(s) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(1, Math.cos(a * 1.3)); ctx.fillStyle = [w.color, '#ffb52e', '#2fa866', '#ffffff', '#9a6be0'][i % 5]; ctx.fillRect(-5, -3.5, 10, 7); ctx.restore();
   }
   const keysOf = { again: 'R', replay: 'V', swap: 'C', menu: 'Esc' };
-  ctx.globalAlpha = sumOpen ? 1 : 0.45;      // 未收得掣就淡色，停手即刻亮返
-  SUMMARY_BTNS.forEach((b, i) => drawBtn(b, i === 0 && s.next ? '第 ' + s.next.wave + ' 波再嚟' : b.label, i === sumSel, touchEnabled ? null : keysOf[b.id]));
-  ctx.globalAlpha = 1;
+  SUMMARY_BTNS.forEach((b, i) => {
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, n = nudge && nudge.id === b.id ? Math.max(0, 1 - (gameTime - nudge.t) / 0.35) : 0;
+    ctx.save();
+    // 未收得就淡色；撳中淡色掣會彈一彈、亮一亮，等佢知道掣聽到
+    ctx.globalAlpha = sumOpen || (touchEnabled && sumClear({ x: cx, y: cy })) ? 1 : 0.45 + 0.4 * n;
+    ctx.translate(cx, cy); ctx.scale(1 + 0.07 * n, 1 + 0.07 * n); ctx.translate(-cx, -cy);
+    drawBtn(b, i === AGAIN && s.next ? '第 ' + s.next.wave + ' 波再嚟' : b.label, i === sumSel, touchEnabled ? null : keysOf[b.id]);
+    ctx.restore();
+  });
 }
 
 /* 開場：兩架車由兩邊衝入嚟 */
@@ -3983,6 +4010,7 @@ window.__tankDuel = {
   get replayActive() { return replayActive; },
   get summary() { return lastSummary; },
   get sumReady() { return sumOpen; },
+  get nudged() { return nudge && nudge.id; },
   get counts() { return { parts: parts.length, bullets: bullets.length, floaters: floaters.length, pool: partPool.length }; },
   get pauseSel() { return pauseSel; },
   get replayPaused() { return replayPaused; },
